@@ -487,7 +487,7 @@ function mainHarness({ repos, release }) {
     state: { load: () => ({}) },
     cron: { validate: () => ({ ok: true }) },
     background: { setStartAtLogin: () => {} },
-    app: {}, bg: { syncTray: () => {} }, loginLauncher: () => null,
+    app: {}, bg: { syncTray: () => {} }, agentOn: () => false, setLogin: () => {}, syncTrayProgram: () => {}, publishTray: () => {}, retimeTray: () => {}, IS_WIN: false,
     log: () => {},
   };
   const code = slice(mainJs, 'function readConfig()', '// GitHub access token')

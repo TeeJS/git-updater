@@ -10,3 +10,4 @@ state.json
 .signing/
 helper/target/
 helper/dist/
+tray/target/

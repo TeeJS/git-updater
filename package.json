@@ -50,7 +50,8 @@
           "from": "helper/dist/${arch}",
           "to": "helper",
           "filter": [
-            "git-updater-helper.exe"
+            "git-updater-helper.exe",
+            "git-updater-tray.exe"
           ]
         }
       ],

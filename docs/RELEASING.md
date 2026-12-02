@@ -43,8 +43,10 @@ tag release, `v0.2.7-beta.3`. The per-host steps below remain the fallback.
 **The installer helper.** The Windows job also tests, builds (x64 and arm64) and signs
 `helper/`, the small Rust program that runs installers needing administrator rights behind
 one Windows prompt, and packs it into each Windows zip as `resources/helper/git-updater-helper.exe`.
-It adds no release file: the release is still the ten files. The job fails unless both
-packed helpers are validly signed and each is built for its own architecture.
+The tray program (`tray/`, used by "Save memory while the window is closed") is built, signed
+and packed the same way, as `resources/helper/git-updater-tray.exe`. Neither adds a release
+file: the release is still the ten files. The job fails unless the packed programs are validly
+signed and each is built for its own architecture.
 
 - **Dry run** (builds and signs, creates nothing): once the workflow is on `main`,
   `gh workflow run release.yml -f dry_run=true`. Read the proof lines in the logs: the Windows

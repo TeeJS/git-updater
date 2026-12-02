@@ -4,7 +4,8 @@
 // the renderer talks to the engine over IPC (no socket), the engine runs in-process
 // (no shell, no self-elevation). Quiet by default: nothing runs at startup and closing the
 // window exits everything. Two opt-in settings change that (src/background.js): start at login,
-// and keep running in the tray when the window is closed.
+// and keep running in the tray when the window is closed. On Windows a third, "Save memory",
+// hands the tray icon to a small separate program and lets this one exit (src/trayagent.js).
 
 const { app, BrowserWindow, ipcMain, dialog, shell, screen, net, safeStorage, Tray, Menu, nativeImage, Notification, powerMonitor, clipboard } = require('electron');
 const fs = require('fs');
@@ -28,6 +29,9 @@ const background = require('../src/background');
 const cron = require('../src/cron');
 const schedule = require('../src/schedule');
 const autoupdate = require('../src/autoupdate');
+const trayagent = require('../src/trayagent');
+const { createListCache } = require('../src/listcache');
+const childProcess = require('child_process');
 const relocate = require('../src/relocate');
 const { log, LOG_FILE } = require('../src/log');
 
@@ -114,6 +118,7 @@ function saveConfigFile(cfg) {
   if (cfg.categoriesEnabled != null) cfg.categoriesEnabled = !!cfg.categoriesEnabled;
   if (cfg.loginAction != null && !autoupdate.LOGIN_ACTIONS.includes(cfg.loginAction)) delete cfg.loginAction;
   if (cfg.loginQuit != null) cfg.loginQuit = !!cfg.loginQuit;
+  if (cfg.saveMemory != null) cfg.saveMemory = !!cfg.saveMemory;
   if (cfg.forceClose != null) cfg.forceClose = !!cfg.forceClose;
   if (cfg.adminPromptOnce != null) cfg.adminPromptOnce = !!cfg.adminPromptOnce;
   if (cfg.compactView != null) cfg.compactView = !!cfg.compactView;
@@ -198,7 +203,10 @@ function createWindow(opts = {}) {
   // With "keep running" on, closing the window hides it to the tray instead of quitting; Quit in the
   // tray menu, Cmd+Q and a system shutdown are really quitting and are never intercepted.
   win.on('close', (e) => {
-    if (background.shouldHideOnClose(readConfig(), bg.isQuitting())) {
+    // With "Save memory" on, closing ends the app, but not in the middle of work: then the
+    // window only hides, and the app exits when the work is done (see exitWhenIdle).
+    const busyInTray = agentOn() && working() && !bg.isQuitting();
+    if (busyInTray || background.shouldHideOnClose(liveConfig(), bg.isQuitting())) {
       e.preventDefault();
       win.hide();
     }
@@ -226,8 +234,105 @@ function requestCheck() {
   else win.webContents.send('tray:check');
 }
 
+// --- "Save memory while the window is closed" (Windows, src/trayagent.js) ------
+const IS_WIN = process.platform === 'win32';
+const TRAY_STATE_PATH = path.join(DATA_DIR, trayagent.STATE_FILE);
+const traySource = () => path.join(process.resourcesPath, 'helper', trayagent.EXE);
+// The tray program sits beside the launcher, where no update moves it.
+const trayExe = () => path.join(ROOT, trayagent.EXE);
+const trayArgs = () => trayagent.stateArgs(TRAY_STATE_PATH, path.join(paths.configRoot(), paths.APP, trayagent.STATE_FILE));
+// On only in an installed copy that ships the program; anywhere else the app stays as it was.
+function agentOn(cfg) {
+  return app.isPackaged && trayagent.wanted(cfg || readConfig()) && fs.existsSync(traySource());
+}
+const liveConfig = () => { const cfg = readConfig(); return trayagent.effectiveConfig(cfg, agentOn(cfg)); };
+
+// What is installed and what the last checks found, kept for the next start (Windows).
+const listCache = createListCache(path.join(DATA_DIR, 'list-cache.json'));
+const updatesText = (n) => (n ? `git-updater: ${n} update${n > 1 ? 's' : ''} available` : '');
+
+// Tell the tray program what it needs: what to start, when the next scheduled run is, and what
+// to say when the pointer is over the icon. `gone`: this process is exiting.
+function publishTray(gone = false) {
+  if (!agentOn()) return;
+  try {
+    trayagent.writeState(TRAY_STATE_PATH, {
+      app: process.execPath,
+      launcher: background.launcherPath(ROOT, process.platform, process.env),
+      version: app.getVersion(),
+      pid: gone ? 0 : process.pid,
+      due: trayagent.nextDue(readConfig(), scheduleState.load()),
+      tooltip: updatesText(listCache.updateCount()),
+    });
+  } catch (e) {
+    log(`tray program: could not write its file: ${e && e.message ? e.message : e}`);
+  }
+}
+
+// The scheduler only knows a schedule once it has ticked since the schedule was set. Tick first,
+// so the time the tray program is given is one the app will really run at.
+function retimeTray() {
+  if (!agentOn()) return;
+  scheduler.tick().finally(() => publishTray());
+}
+
+const runTrayExe = (exe, args) => new Promise((resolve) => {
+  childProcess.execFile(exe, [...args, ...trayArgs()], { windowsHide: true, timeout: 10000 }, () => resolve());
+});
+
+// Make the running programs match the setting: with it on, the current tray program in place and
+// running; with it off, any that is running asked to exit.
+let trayChain = Promise.resolve(); // one change at a time
+function syncTrayProgram() {
+  if (!IS_WIN || !app.isPackaged) return trayChain;
+  trayChain = trayChain.then(async () => {
+    if (!agentOn()) {
+      if (fs.existsSync(trayExe())) await runTrayExe(trayExe(), ['--stop']);
+      return;
+    }
+    publishTray();
+    const changed = await trayagent.installExe(traySource(), trayExe(), { stop: (exe) => runTrayExe(exe, ['--stop']) });
+    if (changed) log('tray program: installed');
+    // A second start while one is running exits at once.
+    const child = childProcess.spawn(trayExe(), trayArgs(), { detached: true, stdio: 'ignore' });
+    child.on('error', (e) => log(`tray program: ${e.message}`));
+    child.unref();
+  }).catch((e) => log(`tray program: ${e && e.message ? e.message : e}`));
+  return trayChain;
+}
+
+// Work that must not be cut short by the app exiting.
+let jobs = 0; // checks, scheduled runs and the sign-in run in progress
+let rendererBusy = false; // the window's own run, or an installer it is waiting for
+let quietSince = Date.now();
+const working = () => updating || jobs > 0 || rendererBusy || !!asking;
+async function whileWorking(fn) {
+  jobs++;
+  try {
+    return await fn();
+  } finally {
+    jobs--;
+    quietSince = Date.now();
+    publishTray();
+  }
+}
+// With the tray program holding the icon, this process has no reason to stay once there is no
+// window on screen and nothing running. The pause lets a notification get out.
+const IDLE_MS = 5000;
+function exitWhenIdle() {
+  if (!agentOn() || bg.isQuitting()) return;
+  if (working() || BrowserWindow.getAllWindows().some((w) => w.isVisible())) { quietSince = Date.now(); return; }
+  if (Date.now() - quietSince < IDLE_MS) return;
+  log('window closed and nothing running: exiting; the tray program keeps the icon');
+  app.quit();
+}
+ipcMain.on('app:busy', (_e, value) => {
+  rendererBusy = !!value;
+  quietSince = Date.now();
+});
+
 const bg = background.createBackground({
-  app, Tray, Menu, nativeImage, readConfig, log,
+  app, Tray, Menu, nativeImage, readConfig: liveConfig, log,
   iconPath: path.join(__dirname, 'icon.png'),
   openWindow: showWindow,
   checkNow: requestCheck,
@@ -249,7 +354,10 @@ function notify(body) {
   }
 }
 
-async function backgroundCheck() {
+function backgroundCheck() {
+  return whileWorking(runBackgroundCheck);
+}
+async function runBackgroundCheck() {
   const config = core.validateConfig(readConfig());
   const out = await runner.run(config, { mode: 'check' });
   applyRetypes(out.results);
@@ -259,8 +367,9 @@ async function backgroundCheck() {
   const updates = results.filter((r) => r.status !== 'failed' && r.status !== 'current' && r.status !== 'self').length;
   const failed = results.filter((r) => r.status === 'failed').length;
   lastBackground = { at: new Date().toISOString(), results };
+  if (IS_WIN) listCache.addResults(results);
   log(`scheduled check: ${results.length} apps, ${updates} with updates, ${failed} failed`);
-  bg.setTooltip(updates ? `git-updater: ${updates} update${updates > 1 ? 's' : ''} available` : '');
+  bg.setTooltip(updatesText(updates));
   if (updates) notify(`${updates} update${updates > 1 ? 's' : ''} available. Click to open git-updater.`);
   else if (results.length && failed === results.length) notify(`The scheduled check could not finish: ${results[0].reason || 'see the log'}`);
   if (win && !win.isDestroyed()) win.webContents.send('schedule:done');
@@ -303,7 +412,11 @@ async function backgroundSelfUpdate(what = 'scheduled install') {
 // The rules are in src/autoupdate.js; the runner records dates like any update.
 // what: how this run is named in the log ("scheduled install", or "sign-in update" when it is the
 // one a start at sign-in asked for). -> { summary, stopped }, or null when an update was already running.
-async function backgroundInstall(what = 'scheduled install') {
+function backgroundInstall(what) {
+  // The scheduler hands its job a details object, not a name.
+  return whileWorking(() => runBackgroundInstall(typeof what === 'string' ? what : 'scheduled install'));
+}
+async function runBackgroundInstall(what) {
   if (updating) return null; // an update started from the window is running; the scheduler tries again next tick
   updating = true;
   const entries = [];
@@ -333,6 +446,7 @@ async function backgroundInstall(what = 'scheduled install') {
         state.releaseLock(lock);
       }
       entries.push({ name, result });
+      if (IS_WIN && result && result.status !== 'failed') listCache.forget([key]);
       if (result && result.closed && autoClose) {
         try { await launchApp(key); log(`${what}: re-opened ${name}`); } catch (e) { log(`${what}: could not re-open ${name}: ${e && e.message ? e.message : e}`); }
       }
@@ -411,7 +525,10 @@ async function waitForNetwork() {
   for (let i = 0; i < 30 && !net.isOnline(); i++) await new Promise((r) => setTimeout(r, 2000));
 }
 
-async function signInRun() {
+function signInRun() {
+  return whileWorking(runSignIn);
+}
+async function runSignIn() {
   const action = autoupdate.loginAction(readConfig());
   if (action === 'open') return;
   log(`sign-in: ${action === 'check' ? 'checking' : action === 'ask' ? 'checking, and asking before updating' : 'checking and updating'}`);
@@ -464,13 +581,23 @@ const scheduler = schedule.createScheduler({
 
 // The stable launcher (never a versioned app-x.y.z folder) is what the login entry starts.
 const loginLauncher = () => background.launcherPath(ROOT, process.platform, process.env);
+// What the sign-in entry starts: the tray program when it holds the icon (it starts git-updater).
+const loginEntry = (agent) => (agent
+  ? { path: trayExe(), args: [trayagent.LOGIN_ARG, ...trayArgs()] }
+  : { path: loginLauncher(), args: undefined });
+function setLogin(enabled, agent) {
+  const entry = loginEntry(agent);
+  background.setStartAtLogin(app, enabled, entry.path, { args: entry.args });
+}
 // At launch: if "start at login" is on, make sure the system's entry still matches (a moved
 // install, or an entry removed by hand). Written only when it differs; never touched when off.
 function reconcileLogin() {
   try {
     if (!readConfig().startAtLogin) return;
-    if (!background.isStartAtLoginApplied(app, true, loginLauncher())) {
-      background.setStartAtLogin(app, true, loginLauncher());
+    const agent = agentOn();
+    const entry = loginEntry(agent);
+    if (!background.isStartAtLoginApplied(app, true, entry.path, { args: entry.args })) {
+      setLogin(true, agent);
       log('start at login: entry refreshed');
     }
   } catch (e) {
@@ -525,7 +652,13 @@ async function computeInstalled(cfg) {
   }
   return out;
 }
-ipcMain.handle('installed:get', () => computeInstalled(readConfig()));
+ipcMain.handle('installed:get', async () => {
+  const out = await computeInstalled(readConfig());
+  if (IS_WIN) { listCache.setInstalled(out); publishTray(); }
+  return out;
+});
+// The list as it was, to show at once while it is being read again.
+ipcMain.handle('installed:saved', () => (IS_WIN ? listCache.installed() : {}));
 // The renderer calls this only after an interactive installer changes the OS version.
 ipcMain.handle('installed:record-completion', async (_e, { appKey, fromVersion, wasInstall }) => {
   const r = readConfig().repos.find((x) => `${x.owner}/${x.repo}#${x.type}` === appKey);
@@ -636,7 +769,11 @@ ipcMain.handle('schedule:preview', (_e, expr) => {
   const v = cron.validate(String(expr || ''));
   return { ok: v.ok, error: v.error, runs: v.runs.map((d) => d.toISOString()) };
 });
-ipcMain.handle('schedule:last', () => lastBackground);
+ipcMain.handle('schedule:last', () => {
+  if (!IS_WIN) return lastBackground;
+  const results = listCache.results();
+  return results.length ? { at: listCache.at(), results } : null;
+});
 
 ipcMain.handle('config:save', (_e, cfg) => {
   const previous = readConfig();
@@ -667,21 +804,30 @@ ipcMain.handle('config:save', (_e, cfg) => {
   // taken from a window's copy of the config: those change only through grouping:change,
   // which moves the files in the same step. See core.holdFolders.
   core.holdFolders(previous, cfg);
+  const wasAgent = agentOn(previous);
   const wasStartAtLogin = !!previous.startAtLogin;
   const wantsStartAtLogin = !!(cfg && cfg.startAtLogin);
   // The system's login list is written first, so a refusal (a development run, a system that
   // ignores it) reaches the Settings checkbox before anything is saved.
-  if (wantsStartAtLogin !== wasStartAtLogin) {
-    background.setStartAtLogin(app, wantsStartAtLogin, loginLauncher());
+  // "Save memory" changes what the sign-in entry starts, so it is rewritten for that too.
+  const isAgent = agentOn(cfg);
+  const loginChanged = wantsStartAtLogin !== wasStartAtLogin || (wantsStartAtLogin && isAgent !== wasAgent);
+  if (loginChanged) {
+    setLogin(wantsStartAtLogin, isAgent);
     log(`start at login: ${wantsStartAtLogin ? 'on' : 'off'}`);
   }
   try {
     saveConfigFile(cfg);
   } catch (e) {
-    if (wantsStartAtLogin !== wasStartAtLogin) { try { background.setStartAtLogin(app, wasStartAtLogin, loginLauncher()); } catch {} }
+    if (loginChanged) { try { setLogin(wasStartAtLogin, wasAgent); } catch {} }
     throw e;
   }
   bg.syncTray(); // the tray icon follows "keep running" at once, no restart
+  if (isAgent !== wasAgent) {
+    log(`save memory while the window is closed: ${isAgent ? 'on' : 'off'}`);
+    syncTrayProgram();
+  }
+  retimeTray();
   return { ok: true };
 });
 ipcMain.handle('config:open', () => shell.openPath(CONFIG_PATH));
@@ -1943,12 +2089,13 @@ function applyRetypes(results) {
   if (win && !win.isDestroyed()) win.webContents.send('config-changed');
 }
 
-ipcMain.handle('check', async (_e, body = {}) => {
+ipcMain.handle('check', (_e, body = {}) => whileWorking(async () => {
   const config = core.validateConfig(readConfig());
   const out = await runner.run(config, { mode: 'check', only: body.only, keepInventory: body.keepInventory === true });
   applyRetypes(out.results);
+  if (IS_WIN) listCache.addResults(out.results);
   return out;
-});
+}));
 
 // The installer helper (helper/): a small signed program that runs installers needing
 // administrator rights behind ONE Windows prompt, so git-updater itself never runs elevated.
@@ -2030,7 +2177,9 @@ ipcMain.handle('update', async (e, body = {}) => {
     // here, see adminRun), an installer that needs administrator rights is set aside instead of opening
     // its own window, and the window asks for them all at the end with 'update:admin'.
     const setAside = config.adminPromptOnce && !body.dryRun && adminRun() ? setAsideForAdmin : undefined;
-    return await runner.run(config, { only: body.only, force: !!body.force, dryRun: !!body.dryRun, autoClose: !!body.autoClose, forceClose: !!body.autoClose && !!config.forceClose, onProgress, openFile, setAside, inUse: whoUsesFolder });
+    const out = await runner.run(config, { only: body.only, force: !!body.force, dryRun: !!body.dryRun, autoClose: !!body.autoClose, forceClose: !!body.autoClose && !!config.forceClose, onProgress, openFile, setAside, inUse: whoUsesFolder });
+    if (IS_WIN && !body.dryRun) listCache.forget((out.results || []).filter((r) => r.status !== 'failed').map((r) => r.id));
+    return out;
   } finally {
     state.releaseLock(lock);
     updating = false;
@@ -2143,6 +2292,18 @@ function resolveRedirects(url, { checkHop, maxHops, headers, firstHopOnly }) {
   });
 }
 
+// The id Windows uses to start git-updater for a clicked notification. A Start Menu shortcut
+// that already carries one wins: Electron registers the shortcut's id, so answering to any other
+// would leave the click doing nothing.
+const TOAST_ACTIVATOR_CLSID = '{A7D3F1C2-5B8E-4E6A-9C41-2D7B0F93E8A5}';
+function toastActivatorClsid() {
+  try {
+    const link = shell.readShortcutLink(path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${app.getName()}.lnk`));
+    if (link.toastActivatorClsid) return link.toastActivatorClsid;
+  } catch {} // no shortcut yet
+  return TOAST_ACTIVATOR_CLSID;
+}
+
 // --- lifecycle: launcher hand-off, single instance, quiet by default ------------
 (async () => {
   // Relaunch after a self-update: the updating process still holds the single-instance lock
@@ -2164,10 +2325,21 @@ function resolveRedirects(url, { checkHop, maxHops, headers, firstHopOnly }) {
     app.quit();
     return;
   }
+  // "Quit" in the tray program's menu, and there was nothing running after all.
+  if (process.argv.includes(trayagent.QUIT_ARG)) {
+    app.exit(0);
+    return;
+  }
   app.on('second-instance', (_event, argv) => {
     if (argv.includes(background.AUTO_START_ARG)) return; // a login start while already running: nothing to do
+    if (argv.includes(trayagent.QUIT_ARG)) { bg.quit(); return; }
+    if (argv.includes(trayagent.TRAY_RUN_ARG)) { scheduler.tick(); return; }
+    if (argv.includes(trayagent.TRAY_CHECK_ARG)) { requestCheck(); return; }
     showWindow(); // also brings back a window hidden in the tray
   });
+  // A notification can outlive this process (it exits to the tray program): a fixed activator id
+  // lets a later click start git-updater again and open the window.
+  if (IS_WIN && app.isPackaged) app.setToastActivatorCLSID(toastActivatorClsid());
   app.whenReady().then(() => {
     // Route the engine's HTTP through Chromium's network stack (Electron net.fetch): it trusts
     // the OS/Windows certificate store, so a corporate VPN/proxy's SSL-inspection root CA — the
@@ -2186,6 +2358,16 @@ function resolveRedirects(url, { checkHop, maxHops, headers, firstHopOnly }) {
     // The installed app uses the build's appId, so notifications carry its name; a development run gets its own
     // id (see background.appUserModelId) so it can never rename or re-icon the installed app's taskbar button.
     if (process.platform === 'win32') app.setAppUserModelId(background.appUserModelId(app.isPackaged));
+    if (IS_WIN && app.isPackaged) {
+      // Creates the notification system now, so a start made by a click (nothing has been shown
+      // in this process yet) is ready to be told about it.
+      Notification.isSupported();
+      Notification.handleActivation((details) => { if (details && details.type === 'click') showWindow(); });
+    }
+    syncTrayProgram();
+    setInterval(exitWhenIdle, 1000).unref();
+    // A start for a due run ticks once the network is up (below); any other start ticks now.
+    if (!process.argv.includes(trayagent.TRAY_RUN_ARG)) retimeTray();
     // The scheduled check: a tick every half minute, one shortly after start (a missed run is caught
     // up then), and one when the computer wakes (timers pause while it sleeps).
     setInterval(() => { scheduler.tick(); }, schedule.TICK_MS).unref();
@@ -2202,9 +2384,17 @@ function resolveRedirects(url, { checkHop, maxHops, headers, firstHopOnly }) {
     }
     const signedIn = background.isLoginLaunch(process.argv, { macWasOpenedAtLogin: IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin });
     const loginLaunch = !!quietRestart || signedIn;
-    const mode = background.startupWindow(readConfig(), loginLaunch, process.platform);
-    if (mode === 'hidden') log('started at login: hidden in the tray');
-    else createWindow({ minimized: mode === 'minimized' });
+    // Started by the tray program for a due run: no window, run it now, then exit when idle.
+    const trayRun = agentOn() && process.argv.includes(trayagent.TRAY_RUN_ARG);
+    const mode = trayRun ? 'hidden' : background.startupWindow(readConfig(), loginLaunch, process.platform);
+    if (trayRun) {
+      log('started by the tray program for a scheduled run');
+      whileWorking(async () => { await waitForNetwork(); await scheduler.tick(); });
+    } else if (mode === 'hidden') log('started at login: hidden in the tray');
+    else {
+      if (process.argv.includes(trayagent.TRAY_CHECK_ARG)) pendingCheck = true;
+      createWindow({ minimized: mode === 'minimized' });
+    }
     // What "When it starts at sign-in" asks for. Not after a quiet restart: that one is this
     // same sign-in run's own self-update coming back, or a scheduled one, and must not start again.
     if (signedIn && !quietRestart) signInRun();
@@ -2213,10 +2403,12 @@ function resolveRedirects(url, { checkHop, maxHops, headers, firstHopOnly }) {
     if (BrowserWindow.getAllWindows().length === 0) showWindow();
   });
   app.on('before-quit', () => bg.markQuitting());
+  app.on('will-quit', () => publishTray(true));
   // Closing the last window quits, on every platform INCLUDING macOS, where the convention is to
   // stay resident in the dock. That convention is declined: this app is quiet by default. The one
   // exception is the opt-in "keep running in the tray", which keeps it alive for its icon.
   app.on('window-all-closed', () => {
-    if (!background.keepAliveWithoutWindows(readConfig(), bg.isQuitting())) app.quit();
+    if (agentOn() && working() && !bg.isQuitting()) return; // exitWhenIdle ends it afterwards
+    if (!background.keepAliveWithoutWindows(liveConfig(), bg.isQuitting())) app.quit();
   });
 })();

@@ -1,0 +1,24 @@
+[package]
+name = "git-updater-tray"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "git-updater tray program (holds the tray icon while the app is closed)"
+
+[dependencies.windows-sys]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+strip = true

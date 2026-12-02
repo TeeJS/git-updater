@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('api', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   getState: () => ipcRenderer.invoke('state:get'),
   getInstalled: () => ipcRenderer.invoke('installed:get'),
+  savedInstalled: () => ipcRenderer.invoke('installed:saved'),
+  setBusy: (value) => ipcRenderer.send('app:busy', !!value),
   saveConfig: (cfg) => ipcRenderer.invoke('config:save', cfg),
   openConfig: () => ipcRenderer.invoke('config:open'),
   openLog: () => ipcRenderer.invoke('log:open'),

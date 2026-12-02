@@ -6,6 +6,9 @@
 //   helper/dist/x64/git-updater-helper.exe
 //   helper/dist/arm64/git-updater-helper.exe
 //
+// and the tray program (tray/, "Save memory while the window is closed") beside each, as
+// git-updater-tray.exe.
+//
 // package.json's build.win.extraResources copies helper/dist/<arch>/ into the packaged app's
 // resources/helper/ folder. Run this BEFORE electron-builder --win:
 //
@@ -23,8 +26,11 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const HELPER = path.join(ROOT, 'helper');
+const PROGRAMS = [
+  { dir: HELPER, exe: 'git-updater-helper.exe' },
+  { dir: path.join(ROOT, 'tray'), exe: 'git-updater-tray.exe' },
+];
 const TARGETS = { x64: 'x86_64-pc-windows-msvc', arm64: 'aarch64-pc-windows-msvc' };
-const EXE = 'git-updater-helper.exe';
 
 async function main() {
   if (process.platform !== 'win32') {
@@ -39,14 +45,16 @@ async function main() {
     if (!target) throw new Error(`unknown architecture "${arch}" (known: ${Object.keys(TARGETS).join(', ')})`);
     console.log(`build-helper: ${arch} (${target})`);
     execFileSync('rustup', ['target', 'add', target], { cwd: HELPER, stdio: 'inherit' });
-    // --locked: exactly the dependency versions in helper/Cargo.lock, or the build fails.
-    execFileSync('cargo', ['build', '--release', '--locked', '--target', target], { cwd: HELPER, stdio: 'inherit' });
-    const built = path.join(HELPER, 'target', target, 'release', EXE);
-    const out = path.join(HELPER, 'dist', arch, EXE);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.copyFileSync(built, out);
-    await sign({ path: out });
-    console.log(`build-helper: ${out} (${fs.statSync(out).size} bytes)`);
+    for (const { dir, exe } of PROGRAMS) {
+      // --locked: exactly the dependency versions in its Cargo.lock, or the build fails.
+      execFileSync('cargo', ['build', '--release', '--locked', '--target', target], { cwd: dir, stdio: 'inherit' });
+      const built = path.join(dir, 'target', target, 'release', exe);
+      const out = path.join(HELPER, 'dist', arch, exe);
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.copyFileSync(built, out);
+      await sign({ path: out });
+      console.log(`build-helper: ${out} (${fs.statSync(out).size} bytes)`);
+    }
   }
 }
 
