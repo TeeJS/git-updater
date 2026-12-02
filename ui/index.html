@@ -2510,8 +2510,9 @@ async function checkApps(keys) {
   const passedOver = []; // apps whose newest release has no file for this computer — said, never silent
   let stopped = null; // rate-limit / bad-token reason that ended the run early
   try {
-    for (const k of keys) {
-      const { results } = await window.api.check({ only: k });
+    for (const [i, k] of keys.entries()) {
+      // The first app of a check reads the installed programs; the rest reuse that reading.
+      const { results } = await window.api.check({ only: k, keepInventory: i > 0 });
       const r = results.find((x) => (x.id || x.repo) === k) || results[0];
       if (r) {
         const s = st[k] || {};

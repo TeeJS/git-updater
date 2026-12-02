@@ -369,7 +369,8 @@ async function signInUpdates() {
   const { targets } = autoupdate.pickTargets(config.repos, await computeInstalled(cfg));
   const names = [];
   for (const r of targets) {
-    const out = await runner.run(config, { mode: 'check', only: autoupdate.keyOf(r) });
+    // computeInstalled above has just read the installed programs.
+    const out = await runner.run(config, { mode: 'check', only: autoupdate.keyOf(r), keepInventory: true });
     const res = out.results[0];
     if (res && res.status === 'updated') names.push(core.displayId(r)); // in a check, "updated" means an update is there
     if (res && res.stopRun) break;
@@ -1944,7 +1945,7 @@ function applyRetypes(results) {
 
 ipcMain.handle('check', async (_e, body = {}) => {
   const config = core.validateConfig(readConfig());
-  const out = await runner.run(config, { mode: 'check', only: body.only });
+  const out = await runner.run(config, { mode: 'check', only: body.only, keepInventory: body.keepInventory === true });
   applyRetypes(out.results);
   return out;
 });
