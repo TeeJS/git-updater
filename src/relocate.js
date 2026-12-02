@@ -24,7 +24,7 @@
 // is always worked out from config.json, so the next update lands in the new place and
 // compares against the same manifest.
 
-const fs = require('fs');
+const fs = require('./rawfs');
 const path = require('path');
 const install = require('./install');
 const platform = require('./platform');
@@ -186,7 +186,9 @@ async function run(moves, opts = {}) {
       const first = fs.mkdirSync(path.dirname(m.toPath), { recursive: true });
       // Every folder that call created, so an undone move leaves no empty folders behind.
       if (first) {
-        const top = path.resolve(first);
+        // On Windows Node answers in the long-path spelling (\\?\C:\...), which matches
+        // none of the plain paths below, so the prefix comes off first.
+        const top = path.resolve(first.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => (unc ? '\\\\' : '')));
         for (let d = path.dirname(m.toPath); fold(d) === fold(top) || inside(d, top); d = path.dirname(d)) made.push(d);
       }
       if (exists(m.toPath)) {

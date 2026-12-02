@@ -9,7 +9,7 @@
 // Fallback is a directory scan reading each bundle's Info.plist directly, for machines
 // where Spotlight indexing is off or system_profiler is unavailable.
 
-const fs = require('fs');
+const fs = require('../rawfs');
 const path = require('path');
 const os = require('os');
 const exec = require('./exec');

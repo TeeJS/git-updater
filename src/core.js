@@ -172,6 +172,42 @@ function scoreAsset(name, type, arch, flavor, table, host) {
   );
 }
 
+// Windows, portable: a file the vendor NAMED "portable" beats a plain archive that merely
+// scores higher for naming the OS and processor (bedrock-panel-win-x64.zip is a zip of the
+// unpacked app; bedrock-panel-portable.exe is the portable build). Only when the named file
+// suits this processor: it names it, or it names none and this is an x64 machine.
+function preferPortableName(list, best, arch, table, host) {
+  const named = (name) => /portable/i.test(name);
+  if (named(best.name)) return best;
+  const suits = (name) => {
+    const t = table.archTokens(name);
+    if (!t.isX64 && !t.isArm && !t.isX86) return arch === 'x64';
+    return arch === 'arm64' ? t.isArm : arch === 'ia32' ? t.isX86 : t.isX64;
+  };
+  let pick = null;
+  let pickScore = 0; // a setup/nsis file called "portable" scores below zero: never preferred
+  for (const a of list) {
+    // A ".7z.exe" is a self-extractor (PortableGit): placed as-is it is not an installed app.
+    if (!named(a.name) || !suits(a.name) || /\.7z\.exe$/i.test(a.name)) continue;
+    const sc = scoreAsset(a.name, 'portable', arch, null, table, host);
+    if (sc > pickScore) {
+      pick = a;
+      pickScore = sc;
+    }
+  }
+  return pick || best;
+}
+
+// The file an app is already installed from, when the new release still has one by exactly
+// that name and it is still usable as this package type here. null otherwise.
+function sameAsset(assets, name, type, arch, platform, host) {
+  const hit = name ? (assets || []).find((a) => a && a.name === name) : null;
+  if (!hit) return null;
+  const table = assetTable(platform);
+  const a4 = arch || (typeof process !== 'undefined' && process.arch) || 'x64';
+  return scoreAsset(hit.name, type, a4, null, table, host) === -Infinity ? null : hit;
+}
+
 // Returns the best-matching asset object, or throws if the release has none for the
 // platform. arch defaults to the running machine's architecture, platform to the
 // running OS ('win32' | 'darwin' | 'linux').
@@ -194,6 +230,7 @@ function pickAsset(assets, type, arch, flavor, platform, host) {
       bestScore = sc;
     }
   }
+  if (best && type === 'portable' && table.id === 'win32') best = preferPortableName(list, best, a4, table, host);
   if (!best) {
     // If the OTHER package type would match, the app just isn't shipped this way —
     // point the user at the fix instead of a dead end.
@@ -767,6 +804,7 @@ module.exports = {
   compilePattern,
   matchAsset,
   pickAsset,
+  sameAsset,
   pickWindowsAsset,
   assetPatternFor,
   classifyAssets,

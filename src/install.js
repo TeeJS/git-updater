@@ -2,7 +2,7 @@
 
 // IO edge: apply an update — portable swap (with rollback) or silent installer.
 
-const fs = require('fs');
+const fs = require('./rawfs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const AdmZip = require('adm-zip');
@@ -126,13 +126,20 @@ async function extract7z(archivePath, destDir, opts = {}) {
   fs.copyFileSync(archivePath, path.join(destDir, archName));
   sevenZip.FS.chdir(mnt);
 
+  // 7-Zip's Node file layer is emscripten's, which loads the patched `fs` itself, so inside
+  // Electron it cannot write a payload's resources/app.asar. callMain is synchronous: nothing
+  // else runs while the patch is off.
   let rc = 0;
+  const noAsar = process.noAsar;
+  process.noAsar = true;
   try {
     // callMain may RETURN the exit code (not throw) — capture both paths.
     const ret = sevenZip.callMain(['x', archName, '-y']); // extract flat into the mounted dir
     if (typeof ret === 'number') rc = ret;
   } catch (e) {
     rc = e && e.status !== undefined ? e.status : 1; // emscripten ExitStatus on exit()
+  } finally {
+    process.noAsar = noAsar;
   }
   fs.rmSync(path.join(destDir, archName), { force: true });
 
@@ -173,7 +180,7 @@ async function extractCompressedTar(archivePath, destDir, label) {
 function restoreZipModes(zipPath, destDir) {
   let entries;
   try {
-    entries = new AdmZip(zipPath).getEntries();
+    entries = new AdmZip(zipPath, { fs }).getEntries();
   } catch {
     return [];
   }
@@ -211,7 +218,7 @@ async function extractArchive(archivePath, stageDir, stripOpt) {
     if (/\.7z$/i.test(archivePath)) {
       await extract7z(archivePath, stageDir);
     } else if (/\.zip$/i.test(archivePath)) {
-      new AdmZip(archivePath).extractAllTo(stageDir, /* overwrite */ true); // adm-zip >=0.5.10 is zip-slip-safe
+      new AdmZip(archivePath, { fs }).extractAllTo(stageDir, /* overwrite */ true); // adm-zip >=0.5.10 is zip-slip-safe
       restoreZipModes(archivePath, stageDir);
     } else if (/\.(tar\.gz|tgz|tar)$/i.test(archivePath)) {
       tar.extractTar(archivePath, stageDir);
@@ -421,7 +428,7 @@ function detectInstallerKind(filePath) {
 const NESTED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 function extractNestedInstaller(zipPath, relativePath, intoDir) {
   const want = String(relativePath || '').replace(/\\/g, '/').toLowerCase();
-  const entry = new AdmZip(zipPath).getEntries().find((e) => !e.isDirectory && e.entryName.replace(/\\/g, '/').toLowerCase() === want);
+  const entry = new AdmZip(zipPath, { fs }).getEntries().find((e) => !e.isDirectory && e.entryName.replace(/\\/g, '/').toLowerCase() === want);
   if (!entry) throw new Error(`the download does not contain the installer it names (${relativePath})`);
   if (entry.header.size > NESTED_MAX_BYTES) throw new Error('the installer inside the download is too large');
   const base = path.basename(entry.entryName.replace(/\\/g, '/'));

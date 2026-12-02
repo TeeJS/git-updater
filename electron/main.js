@@ -785,6 +785,7 @@ const findEntry = (appKey) => {
 const hostInfo = async (entry) => ({
   flavor: entry.type === 'installer' ? await detect.installedFlavor(...core.lookupNames(entry)) : null,
   osRelease: detect.osRelease(),
+  previousAsset: (state.load()[`${entry.owner}/${entry.repo}#${entry.type}`] || {}).assetName || null,
 });
 
 // Validate a GitHub repo has a usable release before it's added (throws -> rejects).

@@ -332,7 +332,15 @@ const machine = (host = {}) => ({
   arch: host.arch || process.arch,
   flavor: host.flavor || null,
   osRelease: host.osRelease || null,
+  // The file a portable app was last installed from (state.json), or null.
+  previousAsset: host.previousAsset || null,
 });
+
+// A portable app stays on the file it is installed from: a release that ADDS a file must not
+// switch its packaging, which renames the program under the user's shortcuts. A saved choice
+// is decided before this, and installers keep their own rule (the installed flavor).
+const continued = (entry, assets, h) =>
+  entry.type === 'portable' ? core.sameAsset(assets, h.previousAsset, entry.type, h.arch, h.platform, h.osRelease) : null;
 
 // The selection itself, with no opinion about what a failure means.
 function pick(entry, rel, h) {
@@ -340,7 +348,7 @@ function pick(entry, rel, h) {
   // asset pattern is taken literally.
   if (isGithub(entry)) {
     if (entry.asset) return core.matchAsset(rel.assets, entry.asset);
-    return core.pickAsset(rel.assets, entry.type, h.arch, h.flavor, h.platform, h.osRelease);
+    return continued(entry, rel.assets, h) || core.pickAsset(rel.assets, entry.type, h.arch, h.flavor, h.platform, h.osRelease);
   }
   const chosen = selectSourced(entry, rel, h);
   return isEmulated(chosen, h) ? { ...chosen, emulated: true } : chosen;
@@ -380,7 +388,7 @@ function selectSourced(entry, rel, h) {
   }
   const noArch = () => new Error(`no build for this machine (${assetTable(h.platform).label} ${h.arch}) in ${core.normTag(rel.tag_name)}`);
   try {
-    return core.pickAsset(runnable, entry.type, h.arch, h.flavor, h.platform, h.osRelease);
+    return continued(entry, runnable, h) || core.pickAsset(runnable, entry.type, h.arch, h.flavor, h.platform, h.osRelease);
   } catch (e) {
     // The picker's "nothing found" lists what it saw. If it saw nothing only because the
     // architecture filter removed the builds for this OS, say that instead.
