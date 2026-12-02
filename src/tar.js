@@ -10,7 +10,7 @@
 // symlinks, GNU long names, and pax extended headers. Gzip is handled by Node's own
 // zlib; xz and bzip2 are decompressed to a plain .tar by the caller first.
 
-const fs = require('fs');
+const fs = require('./rawfs');
 const path = require('path');
 const zlib = require('zlib');
 

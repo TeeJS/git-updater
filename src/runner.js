@@ -194,9 +194,9 @@ function where(repo) {
 // The file this machine would get, chosen the same way for Check, Preview, dry-run and
 // Update. Installers match the flavor ALREADY installed (msi vs exe on Windows, deb vs rpm
 // on Linux) so an update upgrades in place instead of installing a duplicate side by side.
-async function pickFor(repo, rel) {
+async function pickFor(repo, rel, previousAsset) {
   const flavor = repo.type === 'installer' ? await detect.installedFlavor(...core.lookupNames(repo)) : null;
-  return sources.selectAsset(repo, rel, { flavor, osRelease: detect.osRelease() });
+  return sources.selectAsset(repo, rel, { flavor, osRelease: detect.osRelease(), previousAsset });
 }
 
 const NO_SUM_REASON = 'no checksum is published for this file, and "Only install files that have a checksum" is on';
@@ -209,7 +209,7 @@ const NO_SUM_REASON = 'no checksum is published for this file, and "Only install
 // `sum` is null only for a plain GitHub entry with the checksum setting off — that path
 // keeps its original order (download, then look for a sums file).
 async function preflight(repo, rel, ctx, o) {
-  const asset = await pickFor(repo, rel);
+  const asset = await pickFor(repo, rel, o.previousAsset);
   if (o.tracked && (asset.upgradeBehavior === 'uninstallPrevious' || asset.upgradeBehavior === 'deny')) {
     const who = o.label || 'the listing';
     return {
@@ -404,7 +404,7 @@ async function handleRepo(repo, id, st, opts) {
   // failure stays the update's to raise, exactly as before.
   if (opts.mode === 'check' && gh && !opts.requireChecksum) {
     try {
-      sources.selectAsset(repo, rel);
+      sources.selectAsset(repo, rel, { previousAsset: prev.assetName });
     } catch (e) {
       if (e.chooseFile) return needsChoice(e);
     }
@@ -418,6 +418,7 @@ async function handleRepo(repo, id, st, opts) {
       tracked: !!tracked,
       requireChecksum: !!opts.requireChecksum,
       label: src.source && src.source.label,
+      previousAsset: prev.assetName,
     });
   } catch (e) {
     if (e.chooseFile) return needsChoice(e);

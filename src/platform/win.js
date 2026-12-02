@@ -4,7 +4,7 @@
 // (a signed MS utility, benign read, NO shell — Node has no native registry API).
 // Running processes come from tasklist.exe, closed with taskkill.exe, both likewise.
 
-const fs = require('fs');
+const fs = require('../rawfs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { run } = require('./exec');

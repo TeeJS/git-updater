@@ -13,7 +13,7 @@
 // Asset tables live in ./assets — that module is pure and IO-free so core.js can
 // require it without dragging child_process into the "no IO" half of the engine.
 
-const fs = require('fs');
+const fs = require('../rawfs');
 const { assetTable } = require('./assets');
 
 const IMPLS = {
