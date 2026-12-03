@@ -705,6 +705,13 @@
         <label class="scan-label"><input type="checkbox" id="keepRunning"> Keep running in the tray when I close the window</label>
       </div>
       <p class="hint">Closing the window hides it to the tray (menu bar on a Mac) instead of quitting. Right-click the icon for Open, Check now and Quit. Some Linux desktops need an extension for the tray icon.</p>
+      <div id="saveMemoryRow" hidden>
+        <div class="row" style="margin-top:.35rem">
+          <span style="min-width:8rem"></span>
+          <label class="scan-label"><input type="checkbox" id="saveMemory"> Save memory while the window is closed</label>
+        </div>
+        <p class="hint">Uses under 10 MB instead of about 190 MB. Opening takes about a second.</p>
+      </div>
     </section>
 
     <section class="panel settings-group" aria-labelledby="sg-github">
@@ -1353,6 +1360,12 @@ function syncBar() {
   $('updateAll').disabled = busy || targets === 0;
   $('checkAll').disabled = busy || targets === 0;
   $('selAll').checked = targets > 0 && targetKeys().every((k) => selected.has(k));
+  reportBusy();
+}
+// The main process must not exit (see "Save memory") while a run is going or an installer is
+// being waited for, even with the window closed.
+function reportBusy() {
+  if (window.api && window.api.setBusy) window.api.setBusy(busy || Object.values(st).some((s) => s.ph === 'waiting'));
 }
 // The "Showing 5 of 23" line, the clear buttons, the highlighted filters and the toolbar labels.
 function renderFindState(shown, total) {
@@ -2041,6 +2054,8 @@ async function load() {
   $('rememberFilters').checked = !!config.rememberFilters;
   $('startAtLogin').checked = !!config.startAtLogin;
   $('keepRunning').checked = !!config.keepRunning;
+  $('saveMemory').checked = !!config.saveMemory;
+  syncSaveMemory();
   syncLoginRow();
   $('scheduleCheckEnabled').checked = !!config.scheduleCheckEnabled;
   $('scheduleCheckCron').value = config.scheduleCheckCron || '';
@@ -2058,12 +2073,26 @@ async function load() {
     filter.text = ''; filter.type = saved.type; filter.status = saved.status; filter.auto = saved.auto;
     syncFilterControls();
   }
-  config.repos.forEach((r) => { st[keyOf(r)] = { ph: 'loading' }; }); // show rows instantly
+  // Show rows instantly: as they were last time where that was saved (Windows), else "Loading…".
+  const before = (!booted && window.api.savedInstalled ? await window.api.savedInstalled().catch(() => null) : null) || {};
+  config.repos.forEach((r) => {
+    const k = keyOf(r);
+    const i = before[k];
+    st[k] = i ? { ph: 'idle', from: i.current || null, present: !!i.present, date: i.date || null, lastAction: i.lastAction || 'installed' } : { ph: 'loading' };
+  });
   renderRepos();
+  await applyBackgroundResults();
   await refreshInstalled(); // slower registry/manifest detection
-  config.repos.forEach((r) => { const s = st[keyOf(r)]; if (s && s.ph === 'loading') s.ph = 'idle'; });
+  config.repos.forEach((r) => {
+    const k = keyOf(r);
+    const s = st[k];
+    if (!s) return;
+    // A saved finding for a version that is no longer the installed one is dropped.
+    const stale = !!before[k] && (before[k].current || null) !== (s.from || null) && !busy;
+    if (s.ph === 'loading' || stale) st[k] = { ...s, ph: 'idle', ...(stale ? { to: null } : {}) };
+  });
   renderRepos();
-  applyBackgroundResults();
+  await applyBackgroundResults();
   // No GitHub calls at startup — fast launch. Repo validity (deleted/renamed) and
   // available updates surface when the user runs Check.
   const lastApply = await window.api.selfUpdateLastApply().catch(() => null);
@@ -2510,8 +2539,9 @@ async function checkApps(keys) {
   const passedOver = []; // apps whose newest release has no file for this computer — said, never silent
   let stopped = null; // rate-limit / bad-token reason that ended the run early
   try {
-    for (const k of keys) {
-      const { results } = await window.api.check({ only: k });
+    for (const [i, k] of keys.entries()) {
+      // The first app of a check reads the installed programs; the rest reuse that reading.
+      const { results } = await window.api.check({ only: k, keepInventory: i > 0 });
       const r = results.find((x) => (x.id || x.repo) === k) || results[0];
       if (r) {
         const s = st[k] || {};
@@ -2744,7 +2774,7 @@ document.addEventListener('keydown', (e) => {
 // system's login list, the tray icon) and refuses with a reason when it cannot, in which case the
 // checkboxes go back to what is really set.
 async function saveBackgroundSettings() {
-  const next = { ...config, startAtLogin: $('startAtLogin').checked, keepRunning: $('keepRunning').checked, loginAction: $('loginAction').value, loginQuit: $('loginQuit').disabled ? !!config.loginQuit : $('loginQuit').checked };
+  const next = { ...config, startAtLogin: $('startAtLogin').checked, keepRunning: $('keepRunning').checked, saveMemory: $('saveMemory').checked, loginAction: $('loginAction').value, loginQuit: $('loginQuit').disabled ? !!config.loginQuit : $('loginQuit').checked };
   try {
     await window.api.saveConfig(next);
     config = next;
@@ -2752,9 +2782,19 @@ async function saveBackgroundSettings() {
   } catch (e) {
     $('startAtLogin').checked = !!config.startAtLogin;
     $('keepRunning').checked = !!config.keepRunning;
+    $('saveMemory').checked = !!config.saveMemory;
     msg(clean(e), 'bad');
   }
+  syncSaveMemory();
   syncLoginRow();
+}
+// "Save memory" is Windows only, and means something only with "Keep running in the tray" on.
+let onWindows = false;
+function syncSaveMemory() {
+  $('saveMemoryRow').hidden = !(onWindows && config && config.keepRunning);
+}
+if (window.api.getPlatform) {
+  window.api.getPlatform().then((p) => { onWindows = !!p && p.platform === 'win32'; syncSaveMemory(); }).catch(() => {});
 }
 // "When it starts at sign-in": what the line shows is what is saved; what is greyed out is what
 // cannot apply right now. Quitting when finished makes no sense for "Just open", and never happens
@@ -2928,6 +2968,7 @@ for (const kind of SCHEDULE_KINDS) {
 $('scheduleCatchUp').onchange = saveSchedule;
 $('startAtLogin').onchange = saveBackgroundSettings;
 $('keepRunning').onchange = saveBackgroundSettings;
+$('saveMemory').onchange = saveBackgroundSettings;
 $('loginAction').onchange = saveBackgroundSettings;
 $('loginQuit').onchange = saveBackgroundSettings;
 // A scheduled check finished (while the window was hidden, or open): show what it found.

@@ -7,12 +7,13 @@
 // This file has no Electron import. The decisions are pure functions, and the stateful parts take
 // the Electron pieces (app, Tray, Menu, nativeImage) as arguments, so tests can drive them with
 // fakes. Nothing here spawns a shell, writes a scheduled task, opens a socket or starts a second
-// process: "start at login" is Electron's own login-item setting (a registry Run value on
+// process (the opt-in Windows tray program is src/trayagent.js): "start at login" is Electron's own login-item setting (a registry Run value on
 // Windows, a login item on macOS) or, on Linux, an XDG autostart file.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const trayagent = require('./trayagent');
 
 // Passed to the app the login item starts, so it can tell a login start from a manual one.
 const AUTO_START_ARG = '--auto-start';
@@ -47,9 +48,10 @@ function keepAliveWithoutWindows(cfg, quitting) {
   return !!(cfg && cfg.keepRunning) && !quitting;
 }
 
-// The one flag worth carrying across the launcher's hand-off to the newest app-<version> folder.
+// The flags worth carrying across the launcher's hand-off to the newest app-<version> folder.
 function forwardArgs(argv) {
-  return Array.isArray(argv) && argv.includes(AUTO_START_ARG) ? [AUTO_START_ARG] : [];
+  if (!Array.isArray(argv)) return [];
+  return [AUTO_START_ARG, ...trayagent.FLAGS].filter((a) => argv.includes(a));
 }
 
 // The Windows AppUserModelID. The installed app uses the build's appId (package.json), so its
@@ -84,10 +86,11 @@ function trayMenuTemplate(h) {
 // --- start at login -----------------------------------------------------------
 
 // What Electron's login-item API is given. macOS registers the app bundle itself; Windows needs
-// the launcher path and the flag.
-function loginItemSettings(enabled, launcher, platform = process.platform) {
+// the path to start and its flags: the launcher with --auto-start, or, with "Save memory" on,
+// the tray program with --login (which starts git-updater itself).
+function loginItemSettings(enabled, launcher, platform = process.platform, args = [AUTO_START_ARG]) {
   if (platform === 'darwin') return { openAtLogin: !!enabled };
-  return { openAtLogin: !!enabled, path: launcher, args: [AUTO_START_ARG] };
+  return { openAtLogin: !!enabled, path: launcher, args };
 }
 
 function linuxAutostartPath(env = process.env, home = os.homedir()) {
@@ -126,7 +129,7 @@ function isStartAtLoginApplied(app, enabled, launcher, opts = {}) {
     if (!enabled) return !fsx.existsSync(file);
     try { return fsx.readFileSync(file, 'utf8') === linuxAutostartEntry(launcher); } catch { return false; }
   }
-  const settings = loginItemSettings(enabled, launcher, platform);
+  const settings = loginItemSettings(enabled, launcher, platform, opts.args);
   const got = app.getLoginItemSettings(settings);
   return !!got.openAtLogin === !!enabled;
 }
@@ -145,8 +148,8 @@ function setStartAtLogin(app, enabled, launcher, opts = {}) {
     return;
   }
   if (platform !== 'win32' && platform !== 'darwin') throw new Error(`starting at login is not supported on ${platform}`);
-  app.setLoginItemSettings(loginItemSettings(enabled, launcher, platform));
-  if (!isStartAtLoginApplied(app, enabled, launcher, { platform })) {
+  app.setLoginItemSettings(loginItemSettings(enabled, launcher, platform, opts.args));
+  if (!isStartAtLoginApplied(app, enabled, launcher, { platform, args: opts.args })) {
     throw new Error('the operating system did not apply the start-at-login setting');
   }
 }

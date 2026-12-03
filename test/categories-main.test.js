@@ -91,7 +91,7 @@ function mainHarness(make) {
     shell: { openPath: async (p) => { hooks.opened.push(p); return ''; } },
     cron: { validate: () => ({ ok: true }) },
     background: { setStartAtLogin: () => {} },
-    app: {}, bg: { syncTray: () => {} }, loginLauncher: () => null,
+    app: {}, bg: { syncTray: () => {} }, agentOn: () => false, setLogin: () => {}, syncTrayProgram: () => {}, publishTray: () => {}, retimeTray: () => {}, IS_WIN: false,
     log: (line) => hooks.logged.push(line),
   };
   const code = 'let updating = false; this.setUpdating = (v) => { updating = v; }; this.isUpdating = () => updating;\n'

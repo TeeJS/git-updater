@@ -92,7 +92,11 @@ function retypeIfUnavailable(repo, rel, portableRoot, platform) {
 }
 
 async function run(config, opts = {}) {
-  detect.clearCache(); // fresh registry scan each run — an install may have just changed versions
+  // Fresh registry scan each run — an install may have just changed versions. The exception is a
+  // check that continues a series (the window and the sign-in run check one app per call):
+  // reading the installed programs is the expensive part, about 1.5 s of CPU on a PC with 650
+  // of them, so a series reads it once. Only a check may ask; anything that installs never does.
+  if (!(opts.mode === 'check' && opts.keepInventory)) detect.clearCache();
   const st = state.load(opts.statePath);
   const only = opts.only ? opts.only.toLowerCase() : null;
   const results = [];

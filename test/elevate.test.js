@@ -347,6 +347,7 @@ function appHandlers({ config, helperThere = true }) {
   const seen = { runs: [], finished: [], discarded: [], progress: [] };
   const context = {
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+    IS_WIN: false,
     core: { validateConfig: (c) => c },
     readConfig: () => config,
     state: { acquireLock: () => 'lock', releaseLock: () => {} },
