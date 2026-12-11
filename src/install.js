@@ -64,6 +64,43 @@ function stripDirs(root, n) {
 
 const OLD_SUFFIX = '.git-updater-old'; // previous version parked here during the swap
 
+// If cleanup leaves a backup behind, the next swap parks its rollback copy at a
+// higher-numbered path. The highest number belongs to the latest swap, even if
+// both cleanup and rollback were interrupted. The original unnumbered path is 0.
+function portableBackups(dest) {
+  const parent = path.dirname(dest);
+  const base = path.basename(dest) + OLD_SUFFIX;
+  const prefix = isWin ? base.toLowerCase() : base;
+  let entries;
+  try {
+    entries = fs.readdirSync(parent, { withFileTypes: true });
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return [];
+    throw e;
+  }
+  const backups = [];
+  for (const entry of entries) {
+    const name = isWin ? entry.name.toLowerCase() : entry.name;
+    if (!name.startsWith(prefix)) continue;
+    const suffix = name.slice(prefix.length);
+    if (suffix && !/^-[1-9]\d*$/.test(suffix)) continue;
+    backups.push({
+      dir: path.join(parent, entry.name),
+      sequence: suffix ? BigInt(suffix.slice(1)) : 0n,
+      isDirectory: entry.isDirectory(),
+    });
+  }
+  return backups.sort((a, b) => Number(b.sequence - a.sequence));
+}
+
+function removeInstallLeftover(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (e) {
+    log(`WARN portable install: could not remove ${dir} (${e.code || e.message})`);
+  }
+}
+
 // Windows holds transient handles on files that were just written — real-time antivirus
 // scanning 150MB of freshly extracted executables is the usual cause — and a directory
 // rename then fails with EPERM even though nothing is legitimately using it.
@@ -310,7 +347,7 @@ function swapDir(dest, srcDir, opts = {}) {
       } catch {}
     }
   }
-  if (hadOld && deleteOldDir) fs.rmSync(oldDir, { recursive: true, force: true }); // commit: old version gone
+  if (hadOld && deleteOldDir) removeInstallLeftover(oldDir);
   return files;
 }
 
@@ -323,11 +360,15 @@ async function installPortable(archivePath, install, prevManifest) {
   const parent = path.dirname(dest);
   const base = path.basename(dest);
   fs.mkdirSync(parent, { recursive: true });
-  const oldDir = dest + OLD_SUFFIX;
 
   // Crash recovery: a previous run parked the old version and died before finishing.
-  if (fs.existsSync(oldDir) && !fs.existsSync(dest)) fs.renameSync(oldDir, dest);
-  fs.rmSync(oldDir, { recursive: true, force: true }); // any other leftover is disposable
+  const backups = portableBackups(dest);
+  if (!fs.existsSync(dest)) {
+    const parked = backups.find((backup) => backup.isDirectory);
+    if (parked) renameWithRetry(parked.dir, dest);
+  }
+  const oldSuffix = backups.length ? `${OLD_SUFFIX}-${backups[0].sequence + 1n}` : OLD_SUFFIX;
+  const oldDir = dest + oldSuffix;
 
   // Stage next to the destination so the renames below are same-volume (atomic-ish).
   const stage = fs.mkdtempSync(path.join(parent, `.${base}.git-updater-stage-`));
@@ -347,25 +388,29 @@ async function installPortable(archivePath, install, prevManifest) {
     const before = hadOld ? await platform.verifyPayload(srcDir) : null;
     const check = !!(before && before.valid);
 
-    // When checking, the old version stays parked rather than being deleted, so a
-    // failure can restore a working app instead of leaving a corpse and an error.
-    const out = swapDir(dest, srcDir, { files, carryOver: true, prevManifest, deleteOldDir: !check });
-    if (!check) return out;
-
-    const after = await platform.verifyPayload(dest);
-    if (after && !after.valid) {
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.renameSync(oldDir, dest); // the previous version, whole
-      const err = new Error(
-        `the updated app failed signature verification (${after.reason}) — the previous version has been restored`
-      );
-      err.signature = true;
-      throw err;
+    const out = swapDir(dest, srcDir, { files, prevManifest, oldSuffix, deleteOldDir: false });
+    if (check) {
+      const after = await platform.verifyPayload(dest);
+      if (after && !after.valid) {
+        fs.rmSync(dest, { recursive: true, force: true });
+        renameWithRetry(oldDir, dest);
+        const err = new Error(
+          `the updated app failed signature verification (${after.reason}) — the previous version has been restored`
+        );
+        err.signature = true;
+        throw err;
+      }
     }
-    fs.rmSync(oldDir, { recursive: true, force: true }); // commit
+
+    // The new version is now in place and verified. Leftovers are only a cleanup
+    // concern, so their removal must not prevent the caller recording the install.
+    if (hadOld) removeInstallLeftover(oldDir);
+    for (const backup of backups) {
+      if (backup.isDirectory) removeInstallLeftover(backup.dir);
+    }
     return out;
   } finally {
-    fs.rmSync(stage, { recursive: true, force: true });
+    removeInstallLeftover(stage);
   }
 }
 
@@ -509,6 +554,7 @@ module.exports = {
   swapDir,
   renameWithRetry,
   OLD_SUFFIX,
+  portableBackups,
   // exported for tests
   restoreZipModes,
   BUNDLE_DIR,

@@ -75,11 +75,9 @@ function inspect(moves) {
     const fromPath = path.resolve(String(m.from));
     const toPath = path.resolve(String(m.to));
     const out = { ...m, fromPath, toPath, action: 'none' };
-    // An update that died between parking the old version and moving the new one in leaves
-    // the app in "<folder>.git-updater-old" (see installPortable's crash recovery). That is
-    // still the app, and it moves too.
-    const parked = !exists(fromPath) && hasFiles(fromPath + install.OLD_SUFFIX);
-    if (!hasFiles(fromPath) && !parked) return out;
+    // The latest parked copy is still the app when a swap was interrupted.
+    const parked = !exists(fromPath) && install.portableBackups(fromPath).find((backup) => backup.isDirectory)?.dir;
+    if (!hasFiles(fromPath) && !(parked && hasFiles(parked))) return out;
     if (sameFolder(fromPath, toPath)) return out;
     if (inside(toPath, fromPath)) throw refuse(`${m.name} was not moved: ${m.to} is inside the folder it is in now. ${NOTHING}`);
     if (exists(toPath)) {
@@ -182,7 +180,7 @@ async function run(moves, opts = {}) {
     let step = 'place';
     try {
       // Finish the interrupted update first, exactly as the next install would have.
-      if (m.parked) fs.renameSync(m.fromPath + install.OLD_SUFFIX, m.fromPath);
+      if (m.parked) install.renameWithRetry(m.parked, m.fromPath);
       const first = fs.mkdirSync(path.dirname(m.toPath), { recursive: true });
       // Every folder that call created, so an undone move leaves no empty folders behind.
       if (first) {
@@ -240,7 +238,13 @@ async function run(moves, opts = {}) {
       for (const m of done) {
         // What an interrupted update left parked beside the old folder is disposable (the
         // next install would have deleted it), and nothing would ever look there again.
-        try { fs.rmSync(m.fromPath + install.OLD_SUFFIX, { recursive: true, force: true }); } catch {}
+        try {
+          for (const backup of install.portableBackups(m.fromPath)) {
+            if (backup.isDirectory) {
+              try { fs.rmSync(backup.dir, { recursive: true, force: true }); } catch {}
+            }
+          }
+        } catch {}
         if (!m.copied) continue;
         try {
           fs.rmSync(m.fromPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });

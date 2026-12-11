@@ -152,6 +152,28 @@ test('installPortable: recovers a crashed swap (parked old dir, missing dest)', 
   }
 });
 
+test('installPortable: a failed retry restores the newest parked version', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-txn4-'));
+  try {
+    const dest = path.join(base, 'app');
+    const parked = dest + install.OLD_SUFFIX;
+    fs.mkdirSync(parked);
+    fs.writeFileSync(path.join(parked, 'app.exe'), 'older version');
+    fs.mkdirSync(parked + '-2');
+    fs.writeFileSync(path.join(parked + '-2', 'app.exe'), 'current version');
+    fs.mkdirSync(parked + '-10');
+    fs.writeFileSync(path.join(parked + '-10', 'app.exe'), 'newest version');
+
+    await assert.rejects(() => install.installPortable(makeZip(base, {}), { dir: dest }));
+
+    assert.equal(fs.readFileSync(path.join(dest, 'app.exe'), 'utf8'), 'newest version');
+    assert.equal(fs.readFileSync(path.join(parked, 'app.exe'), 'utf8'), 'older version');
+    assert.ok(!fs.existsSync(parked + '-10'));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 // --- swapDir: the reusable primitive self-update builds on --------------------
 
 test('swapDir: carryOver false does not leak old files into the new dest', () => {

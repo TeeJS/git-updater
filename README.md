@@ -84,7 +84,9 @@ The tarball has no such requirement, which is why it is the recommended Linux do
   vendor publishes none the app says so, on the row and in the log; a Settings switch,
   *Only install files that have a checksum*, refuses those files outright. Portable
   updates are transactional — a failed or interrupted update restores the previous version completely,
-  and your settings inside the app folder survive. Installers that need admin rights fall
+  and your settings inside the app folder survive. Once the new files are in place, a
+  backup folder that could not be removed is logged as a warning. The install is recorded
+  and later updates can proceed. Installers that need admin rights fall
   back to their own window with a normal UAC prompt. On Windows, the Settings switch
   *Ask for administrator permission once per update run* installs them together at the end
   instead, behind one Windows prompt; git-updater itself never runs as administrator. On Debian

@@ -23,6 +23,7 @@ const AdmZip = require('adm-zip');
 
 const github = require('../src/github');
 const detect = require('../src/detect');
+const { OLD_SUFFIX } = require('../src/install');
 const runner = require('../src/runner');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gu-runner-'));
@@ -96,6 +97,43 @@ test('runner: an app launched DURING the download is not overwritten', async () 
     // The running app still has the version it was launched from.
     assert.equal(fs.readFileSync(path.join(dest, 'app.txt'), 'utf8'), 'v1');
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runner: records a portable install when backup removal fails and can retry with that backup still there', async (t) => {
+  const dir = tmp();
+  const dest = path.join(dir, 'widget');
+  const parked = dest + OLD_SUFFIX;
+  const statePath = path.join(dir, 'state.json');
+  const rmSync = fs.rmSync;
+  const mock = t.mock.method(fs, 'rmSync', (p, options) => {
+    if (p === parked && fs.existsSync(parked)) {
+      throw Object.assign(new Error('backup cleanup denied'), { code: 'EPERM' });
+    }
+    return rmSync(p, options);
+  });
+  try {
+    fs.mkdirSync(dest);
+    fs.writeFileSync(path.join(dest, 'app.txt'), 'v1');
+    fs.writeFileSync(path.join(dest, 'settings.ini'), 'mine');
+
+    await withStubs({ running: [false] }, async () => {
+      const { results } = await runner.run(configFor(dir), { statePath });
+      assert.equal(results[0].status, 'updated');
+      assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8'))['acme/widget#portable'].version, '2.0.0');
+      assert.equal(fs.readFileSync(path.join(parked, 'app.txt'), 'utf8'), 'v1');
+
+      fs.writeFileSync(path.join(dest, 'app.txt'), 'locally replaced');
+      const retry = await runner.run(configFor(dir), { statePath, force: true });
+      assert.equal(retry.results[0].status, 'updated');
+      assert.equal(fs.readFileSync(path.join(dest, 'app.txt'), 'utf8'), 'v2');
+      assert.equal(fs.readFileSync(path.join(dest, 'settings.ini'), 'utf8'), 'mine');
+      assert.equal(fs.readFileSync(path.join(parked, 'app.txt'), 'utf8'), 'v1');
+      assert.ok(!fs.existsSync(parked + '-1'));
+    });
+  } finally {
+    mock.mock.restore();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
