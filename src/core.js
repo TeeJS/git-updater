@@ -208,6 +208,37 @@ function sameAsset(assets, name, type, arch, platform, host) {
   return scoreAsset(hit.name, type, a4, null, table, host) === -Infinity ? null : hit;
 }
 
+// Windows, installer: the installer of one of the app's PARTS is not the app's installer.
+// openai/codex ships codex-x86_64-pc-windows-msvc.exe (Codex, a bare program) beside
+// codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe, which sets up its sandbox only. The
+// word "setup" made that the best "installer", so installing Codex ran the sandbox setup.
+//
+// A part's setup is recognised only when the name says so twice: the words before "setup" end
+// in one that means a part, and taking those words out leaves the exact name of another file
+// in the release — the program itself. "App-GUI-setup.exe" beside "App.exe" stays: "gui" is
+// not a part.
+//
+// Once a release has shown that it calls its setups "setup", an .exe there without the word is
+// a program, not an installer, so those go too. With no real installer left the picker says
+// "only ships portable builds", which is true, and the entry is switched to Portable.
+const PART_SETUP = /^(.+)[-_.](?:sandbox|helper|service|runner)[-_.](?:setup|installer)([-_.].+)$/i;
+const SETUP_WORD = /setup|install/i;
+function withoutPartSetups(list) {
+  const names = new Set(list.map((a) => a.name.toLowerCase()));
+  const isPart = (name) => {
+    const m = name.toLowerCase().match(PART_SETUP);
+    if (!m) return false;
+    // "codex-windows" + "-x86_64….exe", then "codex" + "-x86_64….exe": how many of the words
+    // before the part are the app's own name is not known, so each length is tried.
+    for (let app = m[1]; app; app = app.replace(/(?:^|[-_.])[^-_.]*$/, '')) {
+      if (names.has(app + m[2])) return true;
+    }
+    return false;
+  };
+  if (!list.some((a) => isPart(a.name))) return list;
+  return list.filter((a) => !isPart(a.name) && (!/\.exe$/i.test(a.name) || SETUP_WORD.test(a.name)));
+}
+
 // Returns the best-matching asset object, or throws if the release has none for the
 // platform. arch defaults to the running machine's architecture, platform to the
 // running OS ('win32' | 'darwin' | 'linux').
@@ -222,7 +253,8 @@ function pickAsset(assets, type, arch, flavor, platform, host) {
   const a4 = arch || (typeof process !== 'undefined' && process.arch) || 'x64';
   let best = null;
   let bestScore = -Infinity;
-  for (const a of list) {
+  const candidates = type === 'installer' && table.id === 'win32' ? withoutPartSetups(list) : list;
+  for (const a of candidates) {
     const sc = scoreAsset(a.name, type, a4, flavor, table, host);
     if (sc === -Infinity) continue;
     if (sc > bestScore || (sc === bestScore && best && a.name.length < best.name.length)) {

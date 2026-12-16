@@ -266,10 +266,14 @@ async function launchApp(target) {
   return argv ? spawnDetached(argv[0], argv.slice(1)) : false;
 }
 
+// -> false when the signal was not sent (another user's process, or already gone).
 function killProcess(pid, force) {
   try {
     process.kill(Number(pid), force ? 'SIGKILL' : 'SIGTERM');
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 module.exports = {

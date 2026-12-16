@@ -344,7 +344,9 @@ async function startMenuProgram(needle, appName, readTarget, exists = fs.existsS
 //   3. it is the app's main program, as the operating    brave.exe for brave-browser, obs64.exe for
 //      system records it (see mainPrograms)              obs-studio, msedge.exe for Microsoft Edge
 // and never when it is git-updater itself (see isSelf), nor when its name is a different known
-// app outright ("Claude" for the entry claude-code — ownedByAnother in src/catalog.js).
+// app outright ("Claude" for the entry claude-code — ownedByAnother in src/catalog.js), nor when
+// it is a Windows background service: codex-windows-sandbox-service.exe runs all the time, so
+// the Codex row always read "codex is running" with Codex closed, and no close could end it.
 //
 // A process that is merely one word OF the app's name no longer counts. A name these rules
 // cannot bridge is what the per-app `process` override is for: a process missed costs a
@@ -574,7 +576,7 @@ async function ownProcesses(procs, needle, record) {
   const known = record || (await appRecord(needle));
   const hits = [];
   for (const proc of procs) {
-    if (isSelf(proc)) continue;
+    if (isSelf(proc) || proc.service) continue;
     const kind = procMatchKind(proc.name, needle, known.programs);
     if (kind) hits.push({ proc, kind });
   }
@@ -597,12 +599,25 @@ async function isRunning(needle, record) {
 // Close the running processes for `needle` — graceful by default (WM_CLOSE on Windows,
 // SIGTERM elsewhere), or forced. Waits briefly for exit.
 // ponytail: kill by PID; force can lose unsaved work, so the UI double-confirms it.
+//
+// -> { closed, stillRunning }, and when something is still running also:
+//   running  the program names still there, so the message can say what to look for
+//   refused  true when a FORCED close of one of them failed. A polite close also "fails" for
+//            any program without a window, so that says nothing about permission.
 async function closeApp(needle, opts = {}) {
   const record = await appRecord(needle); // once: the wait below asks several times
   const procs = await matchProcs(needle, record);
-  for (const p of procs) platform.killProcess(p.pid, !!opts.force);
+  const failed = new Set();
+  for (const p of procs) if (platform.killProcess(p.pid, !!opts.force) === false) failed.add(String(p.pid));
   for (let i = 0; i < 15 && (await isRunning(needle, record)); i++) await wait(200); // up to ~3s to exit
-  return { closed: procs.length, stillRunning: await isRunning(needle, record) };
+  const left = await matchProcs(needle, record);
+  if (!left.length) return { closed: procs.length, stillRunning: false };
+  return {
+    closed: procs.length,
+    stillRunning: true,
+    running: [...new Set(left.map((p) => p.name))],
+    refused: !!opts.force && left.some((p) => failed.has(String(p.pid))),
+  };
 }
 
 // --- host distro --------------------------------------------------------------

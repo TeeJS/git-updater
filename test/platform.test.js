@@ -59,6 +59,23 @@ test('win: parses tasklist csv', () => {
   ]);
 });
 
+test('win: a tasklist row in session 0 is a background service, whatever the session is called', () => {
+  const out = [
+    '"codex-windows-sandbox-service.exe","7028","Services","0","9,120 K"',
+    '"dienst.exe","8","Dienste","0","1 K"', // the session name is translated; the number is not
+    '"codex.exe","9","Console","1","1 K"',
+    '"remote.exe","10","RDP-Tcp#0","2","1 K"',
+    '"left-open.exe","11","","3","1 K"', // a disconnected session has no name
+  ].join('\r\n');
+  assert.deepEqual(win.parseTasklist(out), [
+    { name: 'codex-windows-sandbox-service.exe', pid: '7028', service: true },
+    { name: 'dienst.exe', pid: '8', service: true },
+    { name: 'codex.exe', pid: '9' },
+    { name: 'remote.exe', pid: '10' },
+    { name: 'left-open.exe', pid: '11' },
+  ]);
+});
+
 // --- macOS ------------------------------------------------------------------
 
 // Directories are passed explicitly so this runs identically on any host — the real

@@ -144,3 +144,45 @@ test('Ghostscript: each Windows machine gets the installer built for it', () => 
   assert.equal(core.pickAsset(assets, 'installer', 'x64', null, 'win32').name, 'gs10080w64.exe');
   assert.equal(core.pickAsset(assets, 'installer', 'ia32', null, 'win32').name, 'gs10080w32.exe');
 });
+
+// --- the setup of one of an app's parts is not the app's installer (openai/codex) -------------
+
+// Names from openai/codex rust-v0.178.0, cut down to what Windows could pick from.
+const CODEX = A(
+  'argument-comment-lint-x86_64-pc-windows-msvc.zip',
+  ...['codex', 'codex-app-server', 'codex-command-runner', 'codex-windows-sandbox-service', 'codex-windows-sandbox-setup'].flatMap((app) =>
+    ['x86_64', 'aarch64'].flatMap((cpu) => ['exe', 'exe.tar.gz', 'exe.zip', 'exe.zst'].map((ext) => `${app}-${cpu}-pc-windows-msvc.${ext}`))
+  ),
+  'codex-x86_64-apple-darwin.dmg',
+  'codex-x86_64-unknown-linux-musl.tar.gz',
+  'install.ps1'
+);
+
+test('Codex: its sandbox setup is not its installer, so the release only ships portable builds', () => {
+  for (const arch of ['x64', 'arm64']) {
+    for (const flavor of [null, 'exe', 'msi']) {
+      assert.throws(() => core.pickAsset(CODEX, 'installer', arch, flavor, 'win32'), /only ships portable builds/, `${arch} ${flavor}`);
+    }
+  }
+  assert.equal(core.pickAsset(CODEX, 'portable', 'x64', null, 'win32').name, 'codex-x86_64-pc-windows-msvc.exe.zip');
+  assert.equal(core.pickAsset(CODEX, 'portable', 'arm64', null, 'win32').name, 'codex-aarch64-pc-windows-msvc.exe.zip');
+});
+
+test('Codex: an entry added as an installer is switched to Portable, and says so', () => {
+  const { retypeIfUnavailable } = require('../src/runner');
+  const repo = { owner: 'openai', repo: 'codex', type: 'installer' };
+  assert.ok(retypeIfUnavailable(repo, { assets: CODEX }, require('node:os').tmpdir(), 'win32'));
+  assert.equal(repo.type, 'portable');
+});
+
+test('a real installer is kept when a part has a setup too, and other setups are untouched', () => {
+  const pick = (...names) => core.pickAsset(A(...names), 'installer', 'x64', null, 'win32').name;
+  assert.equal(pick('tool-x64.exe', 'tool-helper-setup-x64.exe', 'tool-setup-x64.exe'), 'tool-setup-x64.exe');
+  assert.equal(pick('tool-x64.exe', 'tool-helper-setup-x64.exe', 'tool-x64.msi'), 'tool-x64.msi');
+  assert.equal(pick('my-tool-x64.exe', 'my-tool-helper-setup-x64.exe', 'my-tool-setup-x64.exe'), 'my-tool-setup-x64.exe');
+  assert.throws(() => pick('my-tool-x64.exe', 'my-tool-helper-setup-x64.exe'), /only ships portable builds/, 'an app name of two words');
+  // Not a part: the extra word is the edition people install.
+  assert.equal(pick('tool-x64.exe', 'tool-gui-setup-x64.exe'), 'tool-gui-setup-x64.exe');
+  // No program by the plain name: nothing says this setup is for a part of something else.
+  assert.equal(pick('github-runner-setup-x64.exe', 'notes-x64.exe'), 'github-runner-setup-x64.exe');
+});

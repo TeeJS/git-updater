@@ -184,13 +184,16 @@ async function startMenuShortcuts(env = process.env) {
   return out;
 }
 
-// Parse `tasklist /fo csv /nh` into [{ name, pid }]. Exported for tests.
+// Parse `tasklist /fo csv /nh` into [{ name, pid, service? }]. Exported for tests.
+// service: true marks a process in session 0, where Windows runs services and nobody's
+// windows. The session NUMBER is read, not its name: the name ("Services") is translated.
 function parseTasklist(stdout) {
   return stdout
     .split(/\r?\n/)
     .map((l) => {
-      const m = l.match(/^"([^"]+)","([^"]+)"/);
-      return m ? { name: m[1], pid: m[2] } : null;
+      const m = l.match(/^"([^"]+)","([^"]+)"(?:,"[^"]*","(\d+)")?/);
+      if (!m) return null;
+      return m[3] === '0' ? { name: m[1], pid: m[2], service: true } : { name: m[1], pid: m[2] };
     })
     .filter(Boolean);
 }
@@ -200,9 +203,9 @@ async function runningProcesses() {
 }
 
 // Graceful WM_CLOSE by default, /F /T to force. Windows has no signal equivalent, so
-// this stays a taskkill.exe call rather than process.kill().
+// this stays a taskkill.exe call rather than process.kill(). -> false when taskkill failed.
 function killProcess(pid, force) {
-  spawnSync('taskkill', force ? ['/PID', String(pid), '/F', '/T'] : ['/PID', String(pid)], { windowsHide: true });
+  return spawnSync('taskkill', force ? ['/PID', String(pid), '/F', '/T'] : ['/PID', String(pid)], { windowsHide: true }).status === 0;
 }
 
 module.exports = { installedApps, registeredPrograms, startMenuShortcuts, runningProcesses, killProcess, parseHive, parsePackageKeys, parseAppPaths, parseTasklist, cleanIconPath };

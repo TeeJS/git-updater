@@ -2521,10 +2521,13 @@ async function closeAndRetry(r, key) {
       if (!confirm(`Close ${shortName(r)} and update it? Unsaved work in ${shortName(r)} may be lost.`)) return;
       msg(`Closing ${shortName(r)}…`, 'info');
       let res = await window.api.closeApp(key, false);
-      if (res.stillRunning && confirm(`${shortName(r)} did not close. Force-close it? Unsaved work WILL be lost.`)) {
+      const still = () => (res.running && res.running.length ? ` (${res.running.join(', ')})` : '');
+      if (res.stillRunning && confirm(`${shortName(r)} did not close${still()}. Force-close it? Unsaved work WILL be lost.`)) {
+        msg(`Force-closing ${shortName(r)}…`, 'info');
         res = await window.api.closeApp(key, true);
       }
-      if (res.stillRunning) return msg(`${shortName(r)} is still running — close it manually, then Retry.`, 'bad');
+      if (res.refused) return msg(`The system refused to close ${shortName(r)}${still()}. It may be running as administrator. Close it manually, then Retry.`, 'bad');
+      if (res.stillRunning) return msg(`${shortName(r)} is still running${still()} — close it manually, then Retry.`, 'bad');
     }
   } catch (e) { return msg(clean(e), 'bad'); }
   runBatch([key]);

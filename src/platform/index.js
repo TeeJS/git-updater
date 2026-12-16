@@ -3,8 +3,8 @@
 // Platform strategy layer. Everything OS-specific lives behind this one interface:
 //
 //   installedApps()      -> [{ name, version, flavor }]   (async, slow, cached by caller)
-//   runningProcesses()   -> [{ name, pid }]               (async)
-//   killProcess(pid, force)                               (sync, best effort)
+//   runningProcesses()   -> [{ name, pid, service? }]     (async; service: Windows only)
+//   killProcess(pid, force) -> false when it failed       (sync, best effort)
 //
 // `flavor` is how the app is currently installed — Windows 'msi' | 'exe', Linux
 // 'deb' | 'rpm' | 'flatpak' | 'snap', macOS 'app'. The asset picker uses it to pick

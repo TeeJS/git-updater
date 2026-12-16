@@ -273,12 +273,14 @@ async function closeForUpdate(repo, key, opts, before) {
   if (result.stillRunning && opts.forceClose) {
     log(`FORCE-CLOSE ${key}: ${core.appName(repo)} did not close when asked; closing it by force before ${before}`);
     const again = await detect.closeApp(name, { force: true });
-    result = { closed: Math.max(result.closed, again.closed), stillRunning: again.stillRunning };
+    result = { ...again, closed: Math.max(result.closed, again.closed) };
     forced = true;
   }
   if (result.stillRunning) {
-    log(`SKIP ${key}: auto-close could not stop ${core.appName(repo)} before ${before}${forced ? ', even by force' : ''}`);
-    return { stillRunning: true, reason: `${core.appName(repo)} did not close ${forced ? 'even when forced' : 'gracefully'} — close it manually, then Retry` };
+    const names = result.running && result.running.length ? ` (still running: ${result.running.join(', ')})` : '';
+    const refused = result.refused ? '; the system refused to close it, so it may be running as administrator' : '';
+    log(`SKIP ${key}: auto-close could not stop ${core.appName(repo)} before ${before}${forced ? ', even by force' : ''}${names}${refused}`);
+    return { stillRunning: true, reason: `${core.appName(repo)} did not close ${forced ? 'even when forced' : 'gracefully'}${names}${refused} — close it manually, then Retry` };
   }
   if (result.closed > 0) {
     opts.markClosed();
