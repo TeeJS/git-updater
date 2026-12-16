@@ -169,11 +169,14 @@ async function runningProcesses() {
 }
 
 // POSIX signals, so no subprocess at all: SIGTERM lets the app save and quit,
-// SIGKILL is the "force" path the UI double-confirms.
+// SIGKILL is the "force" path the UI double-confirms. -> false when the signal was not sent.
 function killProcess(pid, force) {
   try {
     process.kill(Number(pid), force ? 'SIGKILL' : 'SIGTERM');
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // --- extraction --------------------------------------------------------------

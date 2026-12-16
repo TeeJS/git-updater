@@ -269,3 +269,37 @@ test('procMatchKind says which rule matched; the main program is never treated a
   assert.equal(procMatchKind('deskflow-core.exe', 'deskflow', ['deskflow-core.exe']), 'program', 'recorded as the main program: no folder check');
   assert.equal(procMatchKind('notepad.exe', 'notepad-plus-plus'), null);
 });
+
+// Found on a real PC (2026-12-16): with Codex closed, its sandbox service was still running,
+// so the row said "codex is running" and neither Close nor Force close could change that.
+test('a background service is not the app being open, and is never closed', async () => {
+  const service = { name: 'codex-windows-sandbox-service.exe', pid: '7028', service: true };
+  await onMachine({ procs: [service] }, async (killed) => {
+    assert.equal(await detect.isRunning('codex'), false);
+    assert.deepEqual(await detect.closeApp('codex', { force: true }), { closed: 0, stillRunning: false });
+    assert.deepEqual(killed, []);
+  });
+  // Codex itself is still seen, and closing it leaves the service alone.
+  await onMachine({ procs: [service, { name: 'codex.exe', pid: '9' }] }, async (killed) => {
+    assert.equal(await detect.isRunning('codex'), true);
+    assert.deepEqual(await detect.closeApp('codex'), { closed: 1, stillRunning: false });
+    assert.deepEqual(killed, [{ pid: '9', force: false }]);
+  });
+});
+
+test('an app that does not close is named, and a refused forced close is told apart', async () => {
+  const procs = [{ name: 'codex.exe', pid: '1' }, { name: 'codex.exe', pid: '2' }, { name: 'codex-helper.exe', pid: '3' }];
+  await onMachine({ procs }, async () => {
+    platform.killProcess = () => false; // onMachine puts the real one back
+    const asked = await detect.closeApp('codex');
+    assert.deepEqual(asked, { closed: 3, stillRunning: true, running: ['codex.exe', 'codex-helper.exe'], refused: false }, 'a polite close also fails for a program with no window');
+    const forced = await detect.closeApp('codex', { force: true });
+    assert.equal(forced.refused, true);
+  });
+  await onMachine({ procs }, async () => {
+    platform.killProcess = () => true; // accepted, but the app is still there
+    const forced = await detect.closeApp('codex', { force: true });
+    assert.equal(forced.stillRunning, true);
+    assert.equal(forced.refused, false);
+  });
+});

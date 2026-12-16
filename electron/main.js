@@ -922,7 +922,9 @@ ipcMain.handle('app:close', async (_e, { appKey, force }) => {
   const r = readConfig().repos.find((x) => `${x.owner}/${x.repo}#${x.type}` === appKey);
   if (!r) throw new Error('app not found');
   log(`closeApp ${appKey} force=${!!force}`);
-  return detect.closeApp(core.processName(r), { force: !!force });
+  const result = await detect.closeApp(core.processName(r), { force: !!force });
+  if (result.stillRunning) log(`closeApp ${appKey}: still running: ${result.running.join(', ')}${result.refused ? ' (the system refused to close it)' : ''}`);
+  return result;
 });
 const findEntry = (appKey) => {
   const r = readConfig().repos.find((x) => `${x.owner}/${x.repo}#${x.type}` === appKey);

@@ -109,7 +109,8 @@ The tarball has no such requirement, which is why it is the recommended Linux do
   installer window or permission prompt: an installer that needs your permission is skipped
   and reported as "needs you". A running app is only ever asked to close, unless you turn on
   **Force close apps that do not close** (off by default; a forced close can lose unsaved
-  work). *Start at login* can do the same work once at sign-in: **When it starts at sign-in**
+  work). If an app still does not close, the message names the program that is running. On
+  Windows, an app's background service does not count as the app being open. *Start at login* can do the same work once at sign-in: **When it starts at sign-in**
   offers *Just open*, *Check*, *Check and ask me* or *Check and update*, with the same rules,
   and can quit again when nothing is left for you. It even tells you when
   git-updater itself has a new release. Settings has two more switches for that, both off:

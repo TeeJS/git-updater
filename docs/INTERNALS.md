@@ -814,6 +814,22 @@ window's update, the scheduled install and the sign-in update all read it from t
 the main process (`forceClose: autoClose && !!cfg.forceClose`); it is never taken from the window.
 The line next to the box says the cost in plain words: a forced close can lose unsaved work.
 
+What counts as the app being open is decided in `src/detect.js` (`ownProcesses`), by process name.
+A Windows background service never counts: `tasklist` lists it in session 0 (`parseTasklist` marks
+it `service`). `codex-windows-sandbox-service.exe` used to make Codex read as running when it was
+closed. When an app does not close, `closeApp` returns the program names still running, and
+`refused` when a forced close of one of them failed (it may be running as administrator). The
+message and the log say both.
+
+### The setup of an app's part (`withoutPartSetups`)
+
+On Windows, `core.pickAsset` ignores the setup of one of an app's parts when choosing an installer.
+`openai/codex` has no installer, only a setup for its sandbox
+(`codex-windows-sandbox-setup-x86_64-pc-windows-msvc.exe`), and the word "setup" used to win. It
+counts as a part's setup only if the words before "setup" end in `sandbox`, `helper`, `service` or
+`runner`, and the name without them is another file in the release. Codex then "only ships portable
+builds", so a Check switches an installer entry to Portable and says so.
+
 ### Compact view (`compactView`)
 
 The **Compact** box in the header, remembered in `config.json` like the sort order. It changes
