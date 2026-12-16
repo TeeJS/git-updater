@@ -275,7 +275,8 @@ test('commit reports an original it could not delete, and what it leaves behind 
 test('an app left parked by an interrupted update is still the app, and moves', async () => {
   const d = tmp();
   // What installPortable leaves if it dies between parking the old version and moving the new one in.
-  put(path.join(d, 'apps', 'quake' + install.OLD_SUFFIX), FILES);
+  put(path.join(d, 'apps', 'quake' + install.OLD_SUFFIX), { 'stale.txt': 'a leftover version' });
+  put(path.join(d, 'apps', 'quake' + install.OLD_SUFFIX + '-1'), FILES);
   const to = path.join(d, 'games', 'quake');
   const seen = relocate.inspect([move(d, 'quake', to)]);
   assert.strictEqual(seen[0].action, 'move');
