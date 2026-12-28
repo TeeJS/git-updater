@@ -272,3 +272,34 @@ test('the signature question: yes, no, and no helper to ask', { skip: windowsOnl
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a Mac with no terminal startup file gets a .zshrc for the setup command to write to', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-shell-'));
+  const rc = path.join(home, '.zshrc');
+  const has = () => fs.existsSync(rc);
+  try {
+    // Like `agy install`: it writes only to a file that exists.
+    const setup = async () => { if (has()) fs.appendFileSync(rc, 'export PATH\n'); return 'done'; };
+    assert.equal(await program.withShellFile(setup, { platform: 'darwin', home }), 'done');
+    assert.equal(fs.readFileSync(rc, 'utf8'), 'export PATH\n');
+
+    // One that is there already is left to the setup command, and never removed.
+    fs.writeFileSync(rc, '');
+    await program.withShellFile(async () => {}, { platform: 'darwin', home });
+    assert.ok(has(), 'the user\'s own empty file stays');
+    fs.rmSync(rc);
+
+    // Nothing written, or a failed setup: the file does not stay behind.
+    await program.withShellFile(async () => assert.ok(has()), { platform: 'darwin', home });
+    assert.equal(has(), false);
+    await assert.rejects(program.withShellFile(async () => { throw new Error('no'); }, { platform: 'darwin', home }), /no/);
+    assert.equal(has(), false);
+
+    // Not needed with a .zprofile, nor on the other systems.
+    for (const platform of ['win32', 'linux']) await program.withShellFile(async () => assert.equal(has(), false), { platform, home });
+    fs.writeFileSync(path.join(home, '.zprofile'), '');
+    await program.withShellFile(async () => assert.equal(has(), false), { platform: 'darwin', home });
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
