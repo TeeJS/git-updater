@@ -33,10 +33,13 @@ test('every compact style needs body.compact, so the ordinary list is drawn as b
     if (/^\s*(\.(cv|compact-switch|menu \.menu-info)\b|#compactSortDir)/.test(selector) || /\.compact-switch span\s*$/.test(selector)) continue;
     for (const part of selector.split(',')) assert.match(part, /body\.compact /, rule.trim());
   }
-  assert.match(css, /body\.compact \.wrap \{ max-width: none; \}/, 'the full window width');
   assert.match(css, /body\.compact #rows \{ columns: 400px;/, 'as many columns of 400px or more as fit: two at the first-run width, one when narrow');
   assert.match(css, /body\.compact \.group-h \{ column-span: all; \}/, 'a category keeps its header, with its apps in columns under it');
-  assert.match(html, /\.wrap \{ max-width: 900px; margin: 0 auto; \}/, 'the ordinary list does not fill the window');
+  assert.match(html, /\n  \.wrap \{ margin: 0 auto; \}/, 'both lists use the full window width');
+  assert.match(html, /\n  #settingsScreen \{ max-width: 900px; margin: 0 auto; \}/, 'Settings stays a readable width');
+  const wide = (html.match(/@container \(min-width: 1000px\) \{\s*\.table-header,\s*\.app-row \{ grid-template-columns: ([^;]+);/) || [])[1] || '';
+  assert.equal(wide.match(/minmax\([^)]*\)|\S+/g).length, 8, 'the wide list has the same eight columns');
+  assert.doesNotMatch(wide, /auto|content/, 'no width depends on a row\'s text');
 });
 
 test('"no checksum" can neither wrap (a taller row) nor run over the column beside it', () => {
