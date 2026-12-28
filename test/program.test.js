@@ -127,6 +127,26 @@ test('Agent Room: an update replaces the program, keeps the old one, and opens n
   });
 });
 
+test('Agent Room: a copy that is running is replaced, and carries on', { skip: windowsOnly }, async () => {
+  await withRoom(async (w) => {
+    const file = path.join(w.home, ...BIN);
+    fs.copyFileSync(process.execPath, file);
+    w.answers.version = (f, text) => ({ code: 0, out: text.startsWith('program') ? 'Agent Room 0.22.1 (compiled)' : 'Agent Room 0.22.0 (compiled)' });
+    const child = require('child_process').spawn(file, ['-e', 'setInterval(() => {}, 1000); console.log("up")'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const ended = new Promise((resolve) => child.on('exit', resolve));
+    try {
+      await new Promise((resolve) => child.stdout.once('data', resolve));
+      const r = await w.run(ROOM);
+      assert.strictEqual(r.status, 'updated', r.reason);
+      assert.strictEqual(w.read(...BIN), 'program 0.22.1 (compiled)');
+      assert.strictEqual(child.exitCode, null, 'the running copy was not stopped');
+    } finally {
+      child.kill();
+      await ended;
+    }
+  });
+});
+
 test('Agent Room: a scheduled run updates it too, and an update made elsewhere shows as up to date', { skip: windowsOnly }, async () => {
   await withRoom(async (w) => {
     assert.strictEqual((await w.run(ROOM, { unattended: true })).status, 'updated');

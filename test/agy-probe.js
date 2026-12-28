@@ -12,6 +12,9 @@ const runner = require('../src/runner');
 const { isSigned } = require('../src/elevate');
 
 const win = process.platform === 'win32';
+const mac = process.platform === 'darwin';
+console.log('SHELL was', process.env.SHELL);
+if (mac) process.env.SHELL = process.env.PROBE_SHELL || '/bin/zsh';
 const tmp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'real-'));
 const helperPath = path.join(__dirname, '..', 'helper', 'target', 'release', 'git-updater-helper.exe');
 const signed = [];
@@ -57,6 +60,9 @@ if (win) rows.push({ owner: 'TeeJS', repo: 'agent-room-hosted', type: 'installer
   }
   if (win) assert.ok(signed.length && signed.every((s) => s === true), `signatures: ${signed}`);
 
+  for (const n of ['.zshrc', '.zprofile', '.zshenv', '.bashrc', '.bash_profile', '.profile']) {
+    try { console.log('rc:', n, JSON.stringify(fs.readFileSync(path.join(os.homedir(), n), 'utf8').split('\n').filter((l) => /antigravity|\.local\/bin/i.test(l)))); } catch (e) { console.log('rc:', n, e.code); }
+  }
   // Does a NEW terminal find `agy`?
   const seen = win
     ? spawnSync('reg', ['query', 'HKCU\\Environment', '/v', 'Path'], { encoding: 'utf8' }).stdout
