@@ -383,7 +383,7 @@ function ownedByAnother(installedName, needle) {
 // "Adobe.Acrobat.Reader.64-bit", Homebrew calls HandBrake "handbrake-app". src/shortcuts.json
 // maps the names people use to the place the app really comes from:
 //
-//   { name, category, description, aliases?, winget?, brew?, repo?, platforms?, detect?, packaged?, not? }
+//   { name, category, description, aliases?, winget?, brew?, repo?, platforms?, detect?, packaged?, not?, ownWindow? }
 //
 //   description  one line, at most 100 characters, saying what the app is. Every row has
 //                one: it is the tooltip in the Popular apps window.
@@ -410,6 +410,9 @@ function ownedByAnother(installedName, needle) {
 //           tool, a different app, can be listed as "OpenAI Codex".
 //   not     installed names that look like this app and are a different one: MacPaw's
 //           "Gemini 2" is not Google Gemini, "Antigravity IDE" is not Antigravity.
+//   ownWindow  true: this app's setup refuses a silent run, so its own window is opened for the
+//           user instead. NVM for Windows 2.1.0 stops with NVM4116 ("Machine-triggered community
+//           installation detected") unless a terminal or a program it knows started it.
 //
 // Every winget id and brew token in that file was checked against the live index when it
 // was added (test/catalog.test.js checks the shape; the indexes themselves change, and a
@@ -497,7 +500,7 @@ function builtinApps() {
     seenId.add(id);
     // Where the GitHub project ships builds: the catalog row's limit, else the shortcut's own
     // `platforms` (Rectangle is a macOS app; its repo must not be offered on Windows).
-    out.push({ id, name: s.name, category: s.category, description: s.description, listed: true, aliases: s.aliases || [], winget: s.winget, brew: s.brew, repo: s.repo, repoPlatforms: (row && row.platforms) || s.platforms, detect: s.detect, packaged: s.packaged === true, not: s.not, only: s.type === 'installer' || s.type === 'portable' ? s.type : undefined, also: Array.isArray(s.also) ? s.also : undefined, scan: s.scan !== false });
+    out.push({ id, name: s.name, category: s.category, description: s.description, listed: true, aliases: s.aliases || [], winget: s.winget, brew: s.brew, repo: s.repo, repoPlatforms: (row && row.platforms) || s.platforms, detect: s.detect, packaged: s.packaged === true, not: s.not, ownWindow: s.ownWindow === true, only: s.type === 'installer' || s.type === 'portable' ? s.type : undefined, also: Array.isArray(s.also) ? s.also : undefined, scan: s.scan !== false });
   }
   for (const c of CATALOG) {
     if (seenRepo.has(c.repo.toLowerCase())) continue;
@@ -543,15 +546,23 @@ function known(platform) {
 const popular = (platform) => known(platform).filter((a) => a.listed);
 const appById = (id) => apps().find((a) => a.id === id) || null;
 
+const sameSource = (a, b) => a.type === b.type && ['packageId', 'token', 'owner', 'repo', 'url'].every((k) => String(a[k] || '').toLowerCase() === String(b[k] || '').toLowerCase());
+
+// Is `source` one of a curated app's own sources whose setup must run in its own window
+// (`ownWindow`)? Asked by source, so a row the user added long ago follows the list too.
+function opensOwnWindow(source, platform) {
+  if (!source || typeof source !== 'object') return false;
+  return builtinApps().some((app) => app.ownWindow && sourcesFor(app, platform).some((s) => sameSource(s, source)));
+}
+
 // The inventory name to look for when `source` is one of a curated app's own sources on this
 // platform and the app declares one; otherwise undefined (the app's name is used, as always).
 function detectFor(source, platform) {
   const plat = platform || process.platform;
-  const same = (a, b) => a.type === b.type && ['packageId', 'token', 'owner', 'repo', 'url'].every((k) => String(a[k] || '').toLowerCase() === String(b[k] || '').toLowerCase());
   if (!source || typeof source !== 'object') return undefined;
   for (const app of apps()) {
     const name = app.detect && app.detect[plat];
-    if (typeof name === 'string' && name && sourcesFor(app, plat).some((s) => same(s, source))) return name;
+    if (typeof name === 'string' && name && sourcesFor(app, plat).some((s) => sameSource(s, source))) return name;
   }
   return undefined;
 }
@@ -606,4 +617,4 @@ function preferredSource(app, platform, preference) {
   return list[0] || null;
 }
 
-module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };
+module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, opensOwnWindow, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };
