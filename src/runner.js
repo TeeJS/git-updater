@@ -15,6 +15,7 @@ const state = require('./state');
 const detect = require('./detect');
 const sources = require('./sources');
 const catalog = require('./catalog');
+const program = require('./program');
 const selfupdating = require('./selfupdating');
 const inuse = require('./inuse');
 const { log } = require('./log');
@@ -58,6 +59,7 @@ function retypeIfUnavailable(repo, rel, portableRoot, platform) {
   // A hand-pinned asset pattern means the user has already said exactly what they want.
   if (repo.asset) return null;
   if (repo.type !== 'installer' && repo.type !== 'portable') return null;
+  if (program.specFor(repo, platform)) return null; // Installer is a real choice for it (src/program.js)
   const to = repo.type === 'installer' ? 'portable' : 'installer';
   try {
     core.pickAsset(rel.assets, repo.type, null, null, platform);
@@ -314,13 +316,19 @@ async function handleRepo(repo, id, st, opts) {
   const retyped = opts.mode === 'check' && gh ? retypeIfUnavailable(repo, rel, opts.portableRoot) : null;
 
   const latest = rel.tag_name;
-  const prev = st[key] || {};
+  let prev = st[key] || {};
+  // A command-line program git-updater puts in place itself (src/program.js), or null.
+  const prog = program.specFor(repo);
 
   // Compare against the ACTUAL installed version, not just our update history:
   // installer -> uninstall-registry DisplayVersion; portable -> our install manifest.
   let installed = null;
   let externallyInstalled = false; // portable app found in the OS inventory, not one we manage
-  if (repo.type === 'installer') {
+  if (prog) {
+    // Only the program knows. Nothing there means not installed, whatever was recorded before.
+    installed = await program.installedVersion(prog);
+    if (!installed) prev = {};
+  } else if (repo.type === 'installer') {
     try {
       installed = await detect.installedVersion(...core.lookupNames(repo));
     } catch {}
@@ -448,8 +456,9 @@ async function handleRepo(repo, id, st, opts) {
 
   if (opts.dryRun) {
     const verb = /\.(zip|7z|tar\.gz|tgz|tar\.xz|tar\.bz2|tar|dmg)$/i.test(asset.name) ? 'extract' : 'place';
-    const plan =
-      repo.type === 'installer'
+    const plan = prog
+      ? `put ${asset.name} in ${program.folderOf(prog)}`
+      : repo.type === 'installer'
         ? ownSetup ? `open ${asset.name} in its own setup window` : `install ${asset.name} silently`
         : `${verb} ${asset.name} -> ${repo.install.dir}`;
     return { ...base, status: 'updated', note: plan, ...fileInfo(asset, sum) };
@@ -463,7 +472,8 @@ async function handleRepo(repo, id, st, opts) {
 
   // Proactive check: a running app blocks both installers (in-use files) and portable
   // swaps (locked files). Tell the user up front instead of failing mid-download.
-  if (await detect.isRunning(core.processName(repo))) {
+  // Not for a command-line program: its file is swapped while it runs (src/program.js).
+  if (!prog && await detect.isRunning(core.processName(repo))) {
     if (opts.autoClose) {
       const result = await closeForUpdate(repo, key, opts, 'update');
       if (result.stillRunning) return { ...base, status: 'failed', reason: result.reason };
@@ -551,6 +561,12 @@ async function handleRepo(repo, id, st, opts) {
 
     emit('installing');
     let files; // portable manifest, for stale-file pruning
+    if (prog) {
+      if (!(v && v.verified)) throw new Error(`${prog.name} was not installed: no checksum is published for this file`);
+      const now = await program.installProgram(prog, file, tmp, { isSigned: opts.isSigned });
+      if (core.cmpVersion(now, latest) !== 0) log(`  NOTE ${key}: the release is ${core.normTag(latest)}, the program says it is ${now}`);
+      return recordInstalled(st);
+    }
     if (repo.type === 'installer' && asset.nested) {
       // The listing delivers the setup program inside a zip. The zip is what was downloaded
       // and verified; the one file it names is taken out and becomes the installer.
