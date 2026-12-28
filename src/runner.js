@@ -14,6 +14,7 @@ const elevate = require('./elevate');
 const state = require('./state');
 const detect = require('./detect');
 const sources = require('./sources');
+const catalog = require('./catalog');
 const selfupdating = require('./selfupdating');
 const inuse = require('./inuse');
 const { log } = require('./log');
@@ -441,13 +442,23 @@ async function handleRepo(repo, id, st, opts) {
     return { ...base, status: 'updated', ...fileInfo(asset, sum), ...(retyped ? { retyped, note: retyped.note } : {}) };
   }
 
+  // A setup that refuses silent runs (`ownWindow` in shortcuts.json) is opened for the user,
+  // unless they pinned switches of their own. A scheduled run has nobody to click through it.
+  const ownSetup = repo.type === 'installer' && !(repo.install && repo.install.args) && catalog.opensOwnWindow(sources.sourceOf(repo));
+
   if (opts.dryRun) {
     const verb = /\.(zip|7z|tar\.gz|tgz|tar\.xz|tar\.bz2|tar|dmg)$/i.test(asset.name) ? 'extract' : 'place';
     const plan =
       repo.type === 'installer'
-        ? `install ${asset.name} silently`
+        ? ownSetup ? `open ${asset.name} in its own setup window` : `install ${asset.name} silently`
         : `${verb} ${asset.name} -> ${repo.install.dir}`;
     return { ...base, status: 'updated', note: plan, ...fileInfo(asset, sum) };
+  }
+
+  if (ownSetup && opts.unattended) {
+    const reason = `needs you: ${core.appName(repo)}'s setup only runs in its own window, so it was not run unattended. Update it from the window.`;
+    log(`SKIP ${key}: ${reason}`);
+    return { ...base, status: 'failed', reason };
   }
 
   // Proactive check: a running app blocks both installers (in-use files) and portable
@@ -593,6 +604,11 @@ async function handleRepo(repo, id, st, opts) {
         if (interactive(stagedName)) return interactiveResult;
         if (opts.unattended) throw new Error(`needs you: ${core.appName(repo)} is installed through Windows' own App Installer window, so it was not run unattended. Update it from the window.`);
         throw new Error(`${asset.name} is a packaged Windows app — open it to install it with App Installer`);
+      }
+
+      if (ownSetup) {
+        if (interactive(stagedName)) return { ...interactiveResult, reason: 'installer window opened — finish it, then Check' };
+        throw new Error(`${asset.name} only runs in its own setup window — download it and open it yourself`);
       }
 
       // A manifest that states the installer technology beats sniffing the file's bytes.

@@ -247,7 +247,9 @@ A row may also say `platforms` (where its GitHub repo ships builds), `type` (the
 added in — Ghostscript is installer-only, because the release's zips are other products) and
 `detect` (the inventory name to look for when the app's own name cannot find it — a packaged
 Windows app is listed under its package identity) and `not` (installed names that look like the app
-and are a different one: MacPaw's "Gemini 2" is not Google Gemini). Rows in the `.NET` and
+and are a different one: MacPaw's "Gemini 2" is not Google Gemini) and `ownWindow` (its setup refuses silent runs, so its own
+window is opened, and a scheduled run reports "needs you"; NVM for Windows 2.1.0 stops with NVM4116
+unless a terminal or a program it knows started it). Rows in the `.NET` and
 `VC++ Redistributables` categories are Windows runtimes: the picker shows them under "Windows only" and they are not
 offered on macOS or Linux. A `CATALOG` row with no shortcut is not in the picker, but is still
 found by name from the Add box.
