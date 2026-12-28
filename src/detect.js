@@ -177,8 +177,10 @@ const exactly = (name, alias) => {
   return a.length >= 2 && (norm(name) === a || norm(withoutNotes(name)) === a);
 };
 
+// A .NET or VC++ row is matched by the version line its installed name says, never loosely.
 async function matchEntries(needle, alias = null) {
   const all = await allInstalled();
+  if (catalog.isRuntimeLine(needle)) return all.filter((e) => !e.packaged && catalog.onRuntimeLine(e.name, needle));
   const packagedOnly = catalog.isPackageName(needle);
   const hits = all.filter((e) => (e.packaged ? sameIdentity(e.name, needle) : !packagedOnly && sameApp(e.name, needle)));
   if (hits.length || !alias) return hits;

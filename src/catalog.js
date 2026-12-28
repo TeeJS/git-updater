@@ -238,8 +238,8 @@ function matchInstalled(installed, trackedRepos, platform) {
 // Pass 2 is for Windows and macOS only (a Linux inventory is package identifiers, matched
 // exactly in pass 1), and it leaves out runtimes that install side by side in several
 // versions (Java, .NET, VC++) and any row marked `scan: false`: their plain names do not say
-// which version they are. The .NET runtimes and SDKs are the exception (pass 3), because
-// Windows puts the full version in their names.
+// which version they are. The .NET runtimes and SDKs and the VC++ Redistributables are the
+// exception (pass 3), because Windows puts the version line in their names.
 // ---------------------------------------------------------------------------
 
 const SCAN_SKIP_CATEGORIES = new Set(['Java', '.NET', 'VC++ Redistributables']);
@@ -259,6 +259,43 @@ function dotnetInstall(displayName) {
   if (!m) return null;
   return { line: `Microsoft ${m[1]} ${m[3]}`, version: m[2], arch: (/\((x64|x86|arm64)\)/i.exec(name) || [])[1] || '' };
 }
+
+// The VC++ Redistributable an installed name stands for -> { line, arch }, or null. Microsoft has
+// changed how it writes the name many times, and 2015 and later are one product (version 14):
+//   "Microsoft Visual C++ v14 Redistributable (x64) - 14.51.36247"        2015+, x64
+//   "Microsoft Visual C++ 2015-2019 Redistributable (x86) - 14.29.30133"  2015+, x86
+//   "Microsoft Visual C++ 2010  x64 Redistributable - 10.0.40219"         2010, x64
+//   "Microsoft Visual C++ 2008 Redistributable - x86 9.0.30729.6161"      2008, x86
+//   "Microsoft Visual C++ 2005 Redistributable"                           2005, x86 (unsaid)
+// The "Minimum Runtime" and "Additional Runtime" rows are its hidden parts, not the product.
+const VCREDIST = /^Microsoft Visual C\+\+ (v14|20\d\d)(?:-20\d\d)?\s+(?:(?:x64|x86|arm64)\s+)?Redistributable\b/i;
+function vcInstall(displayName) {
+  const m = VCREDIST.exec(String(displayName || ''));
+  if (!m) return null;
+  const year = m[1].toLowerCase() === 'v14' || Number(m[1]) >= 2015 ? '2015+' : m[1];
+  const arch = ((/\b(x64|x86|arm64)\b/i.exec(displayName) || [])[1] || 'x86').toLowerCase();
+  return { line: `Microsoft Visual C++ ${year} Redistributable (${arch})`, arch };
+}
+
+// The runtime row an installed name belongs to, as that row's `detect` name, or ''. A 32-bit .NET
+// is not what the .NET rows install, so it belongs to none.
+function runtimeLine(displayName) {
+  const net = dotnetInstall(displayName);
+  if (net) return net.arch.toLowerCase() === 'x86' ? '' : net.line;
+  return (vcInstall(displayName) || {}).line || '';
+}
+
+// The rows found that way: `detect` name -> app. Such a name is matched through runtimeLine and
+// never loosely: "2015+" is written in no installed name.
+const LINE_KEY = (s) => String(s || '').trim().toLowerCase();
+const RUNTIME_CATEGORIES = new Set(['.NET', 'VC++ Redistributables']);
+let _runtimes = null;
+function runtimeRows() {
+  if (!_runtimes) _runtimes = new Map(builtinApps().filter((a) => RUNTIME_CATEGORIES.has(a.category) && a.detect && a.detect.win32).map((a) => [LINE_KEY(a.detect.win32), a]));
+  return _runtimes;
+}
+const isRuntimeLine = (name) => runtimeRows().has(LINE_KEY(name));
+const onRuntimeLine = (displayName, line) => LINE_KEY(runtimeLine(displayName)) === LINE_KEY(line);
 
 // "Mozilla Firefox (x64 en-US)" -> "mozillafirefox"; "PuTTY release 0.85 (64-bit)" -> "putty";
 // "zoom.us.app" -> "zoomus"; "1Password" -> "1password" (a number inside a word is the name).
@@ -317,14 +354,11 @@ function scanInstalled(installed, platform) {
     }
   }
 
-  // 3. .NET runtimes and SDKs, each version line on its own. A 32-bit one is not what the row
-  // installs, so it does not count.
+  // 3. .NET and VC++, each version line on its own.
   if (plat === 'win32') {
-    const byLine = new Map(builtinApps().filter((a) => a.listed && a.category === '.NET' && a.detect && a.detect.win32 && offered(a)).map((a) => [squash(a.detect.win32), a]));
     for (const e of rows) {
-      const net = dotnetInstall(e.DisplayName);
-      const app = net && net.arch.toLowerCase() !== 'x86' && byLine.get(squash(net.line));
-      if (app) put(app, { DisplayName: e.DisplayName, DisplayVersion: net.version });
+      const app = runtimeRows().get(LINE_KEY(runtimeLine(e.DisplayName)));
+      if (app && offered(app)) put(app, { DisplayName: e.DisplayName, DisplayVersion: (dotnetInstall(e.DisplayName) || {}).version || e.DisplayVersion });
     }
   }
   const order = new Map(builtinApps().map((a, i) => [a.id, i]));
@@ -645,4 +679,4 @@ function preferredSource(app, platform, preference) {
   return list[0] || null;
 }
 
-module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, dotnetInstall, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, opensOwnWindow, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };
+module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, dotnetInstall, isRuntimeLine, onRuntimeLine, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, opensOwnWindow, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };

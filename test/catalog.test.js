@@ -181,3 +181,40 @@ test('every .NET runtime and SDK row is one the scan can find by the name Window
     assert.deepEqual(C.scanInstalled([{ DisplayName: name, DisplayVersion: '1.2.3' }], 'win32').map((h) => [h.id, h.version]), [[a.id, `${major}.0.7`]], name);
   }
 });
+
+// Every way Windows has written it, from 2005 to today, with the hidden parts beside them.
+const VC_PC = [
+  ['Microsoft Visual C++ 2005 Redistributable', '8.0.61001', 'VC++ 2005 Redistributable (x86)'],
+  ['Microsoft Visual C++ 2005 Redistributable (x64)', '8.0.61000', 'VC++ 2005 Redistributable (x64)'],
+  ['Microsoft Visual C++ 2008 Redistributable - x86 9.0.30729.17', '9.0.30729'],
+  ['Microsoft Visual C++ 2008 Redistributable - x86 9.0.30729.6161', '9.0.30729.6161', 'VC++ 2008 Redistributable (x86)'],
+  ['Microsoft Visual C++ 2010  x64 Redistributable - 10.0.40219', '10.0.40219', 'VC++ 2010 Redistributable (x64)'],
+  ['Microsoft Visual C++ 2012 Redistributable (x64) - 11.0.61030', '11.0.61030.0', 'VC++ 2012 Redistributable (x64)'],
+  ['Microsoft Visual C++ 2012 x86 Minimum Runtime - 11.0.61030', '11.0.61030'],
+  ['Microsoft Visual C++ 2015-2019 Redistributable (x86) - 14.29.30133', '14.29.30133.0', 'VC++ 2015+ Redistributable (x86)'],
+  ['Microsoft Visual C++ 2017 Redistributable (x64) - 14.16.27033', '14.16.27033.0'],
+  ['Microsoft Visual C++ v14 Redistributable (x64) - 14.51.36247', '14.51.36247.0', 'VC++ 2015+ Redistributable (x64)'],
+  ['Microsoft Visual C++ 2022 X64 Debug Runtime - 14.60.35719', '14.60.35719'],
+  ['Microsoft Visual C++ 2022 Redistributable (Arm64) - 14.44.35211', '14.44.35211.0', 'VC++ 2015+ Redistributable (arm64)'],
+];
+
+test('Scan this PC finds each VC++ Redistributable by year and processor type', () => {
+  const C = require('../src/catalog');
+  const found = C.scanInstalled(VC_PC.map(([DisplayName, DisplayVersion]) => ({ DisplayName, DisplayVersion })), 'win32');
+  const want = Object.fromEntries(VC_PC.filter((r) => r[2]).map(([, version, name]) => [name, version]));
+  assert.deepEqual(Object.fromEntries(found.map((h) => [h.name, h.version])), want);
+});
+
+test('the list shows the same versions as the scan for VC++ and .NET rows, and none for one that is not there', async (t) => {
+  const C = require('../src/catalog');
+  const detect = require('../src/detect');
+  const platform = require('../src/platform');
+  const real = platform.installedApps;
+  t.after(() => { platform.installedApps = real; detect.clearCache(); });
+  platform.installedApps = async () => [...VC_PC, ['Microsoft Windows Desktop Runtime - 9.0.23 (x86)', '72.92.52810']].map(([name, version]) => ({ name, version, flavor: 'exe' }));
+  detect.clearCache();
+  const want = Object.fromEntries(VC_PC.filter((r) => r[2]).map(([, version, name]) => [name, version]));
+  const rows = C.builtinApps().filter((a) => C.isRuntimeLine(a.detect && a.detect.win32));
+  assert.equal(rows.length, 13 + 12);
+  for (const a of rows) assert.equal(await detect.installedVersion(a.detect.win32), want[a.name] || null, a.name);
+});

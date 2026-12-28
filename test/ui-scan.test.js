@@ -155,8 +155,10 @@ test('the match is exact: a longer or different name is not the app', () => {
 
 test('one release line among several is never guessed from a bare name', () => {
   // "Python" and "Node.js" do not say which line is installed; offering 3.15 or the LTS for
-  // them would be a major-version jump. Side-by-side runtimes are left out the same way.
-  assert.deepEqual(found(I(['Python 3.12.4 (64-bit)', '3.12.4'], ['Node.js', '22.1.0'], ['Microsoft .NET Desktop Runtime - 8.0.34 (x64)'], ['Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.52']), 'win32'), []);
+  // them would be a major-version jump. A runtime that does not say its line is left out too.
+  assert.deepEqual(found(I(['Python 3.12.4 (64-bit)', '3.12.4'], ['Node.js', '22.1.0'], ['Microsoft .NET Desktop Runtime'], ['Microsoft Visual C++ Redistributable']), 'win32'), []);
+  // A runtime whose installed name does say its line is found (more in catalog.test.js).
+  assert.deepEqual(found(I(['Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.52']), 'win32'), ['VC++ 2015+ Redistributable (x64)']);
   for (const s of catalog.SHORTCUTS) if (s.scan !== undefined) assert.equal(s.scan, false, s.name);
   // Java keeps the per-major patterns it always had: the installed major is the one offered.
   assert.deepEqual(found(I(['Eclipse Temurin JRE with Hotspot 21.0.5+11 (x64)']), 'win32'), ['Temurin 21']);
