@@ -252,11 +252,12 @@ const SCAN_NOISE = new Set(['bit', 'x64', 'x86', 'arm64', 'amd64', 'release', 'v
 // `line` is what the row's `detect` name says. The version is read here because Windows records a
 // different number beside the name: 88.4.63224 for a runtime's hidden part, 10.3.326.37803 for an
 // SDK. A Targeting Pack is for building programs and is neither.
-const DOTNET = /^Microsoft (Windows Desktop Runtime|ASP\.NET Core(?: Runtime)?|\.NET SDK) (?:- )?((\d+)\.\d+\.\d+(?:-[\w.]+)?)(?! Targeting)\b/i;
+const DOTNET = /^Microsoft (Windows Desktop Runtime|ASP\.NET Core(?: Runtime)?|\.NET SDK) (?:- )?((\d+)\.\d+\.\d+(?:-[\w.]+)?)/i;
 function dotnetInstall(displayName) {
-  const m = DOTNET.exec(String(displayName || ''));
+  const name = String(displayName || '');
+  const m = / Targeting Pack\b/i.test(name) ? null : DOTNET.exec(name);
   if (!m) return null;
-  return { line: `Microsoft ${m[1]} ${m[3]}`, version: m[2], arch: (/\((x64|x86|arm64)\)\s*$/i.exec(displayName) || [])[1] || '' };
+  return { line: `Microsoft ${m[1]} ${m[3]}`, version: m[2], arch: (/\((x64|x86|arm64)\)/i.exec(name) || [])[1] || '' };
 }
 
 // "Mozilla Firefox (x64 en-US)" -> "mozillafirefox"; "PuTTY release 0.85 (64-bit)" -> "putty";
