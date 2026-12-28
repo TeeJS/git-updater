@@ -35,6 +35,8 @@ const OS_WORD = { win32: 'windows', darwin: 'mac', linux: 'linux' };
 //   member   the program's file name inside the archive (absent: the download is the program)
 //   version  arguments that make it print its version
 //   setup    arguments of the app's own setup command, run once the file is in place
+//   shellFiles  true: the setup command adds the folder to the user's terminal startup files, but
+//            only to files that already exist (see withShellFile)
 //   signed   true: on Windows it must carry a valid publisher signature
 //   backups  () => the folder the replaced copy is kept in (absent: removed once all went well)
 const PROGRAMS = [
@@ -51,6 +53,7 @@ const PROGRAMS = [
     member: 'antigravity',
     version: ['--version'],
     setup: ['install'],
+    shellFiles: true,
     signed: true,
   },
   {
@@ -131,6 +134,23 @@ function sweep(dir, base) {
   for (const n of names) if (n.startsWith(base) && ASIDE.test(n)) removeQuietly(path.join(dir, n));
 }
 
+// Run an app's setup command so that a new Mac terminal finds the program afterwards.
+// `agy install` adds its folder only to startup files that exist, and says it succeeded either
+// way. A new Mac account has neither of the files below, so the command was never found. An empty
+// .zshrc gives it one to write to; if it stays empty, it is removed again.
+async function withShellFile(run, { platform = process.platform, home = os.homedir() } = {}) {
+  const zshrc = path.join(home, '.zshrc');
+  const needed = platform === 'darwin' && !['.zshrc', '.zprofile'].some((n) => fs.existsSync(path.join(home, n)));
+  if (needed) fs.writeFileSync(zshrc, '', { flag: 'a' });
+  try {
+    return await run();
+  } finally {
+    try {
+      if (needed && fs.statSync(zshrc).size === 0) fs.rmSync(zshrc);
+    } catch {}
+  }
+}
+
 // The program inside the download: the download itself, or the one named file of the archive.
 async function unpack(spec, download, workDir) {
   if (!spec.member) return download;
@@ -181,7 +201,8 @@ async function installProgram(spec, download, workDir, { isSigned } = {}) {
     fs.renameSync(incoming, dest);
     placed = true;
     if (spec.setup) {
-      const { code, out } = await module.exports.start(dest, spec.setup, 120000);
+      const run = () => module.exports.start(dest, spec.setup, 120000);
+      const { code, out } = await (spec.shellFiles ? withShellFile(run) : run());
       if (code !== 0) {
         log(`  ${spec.name}: "${spec.command} ${spec.setup.join(' ')}" said: ${out.slice(0, 500)}`);
         throw new Error(`${spec.name}'s own setup step failed${code === null ? '' : ` (exit ${code})`}`);
@@ -212,4 +233,4 @@ async function installProgram(spec, download, workDir, { isSigned } = {}) {
   return version;
 }
 
-module.exports = { PROGRAMS, specFor, folderOf, fileOf, pickAsset, installedVersion, installProgram, versionOf, start };
+module.exports = { PROGRAMS, specFor, folderOf, fileOf, pickAsset, installedVersion, installProgram, withShellFile, versionOf, start };
