@@ -134,3 +134,50 @@ test('catalog: no linux identifier is claimed by two different repos', () => {
     }
   }
 });
+
+// Names exactly as Windows lists them, hidden parts included (their versions are internal numbers).
+test('Scan this PC finds each installed .NET version, and nothing that only looks like one', () => {
+  const C = require('../src/catalog');
+  const row = ([DisplayName, DisplayVersion]) => ({ DisplayName, DisplayVersion });
+  const pc = [
+    ['Microsoft Windows Desktop Runtime - 8.0.34 (x64)', '64.136.61676'],
+    ['Microsoft Windows Desktop Runtime 10.0.16 (x64)', '10.0.16.50000'],
+    ['Microsoft Windows Desktop Runtime - 10.0.11 (x64)', '80.44.56884'],
+    ['Microsoft ASP.NET Core 9.0.23 - Shared Framework (x64)', '9.0.23.26523'],
+    ['Microsoft ASP.NET Core Runtime - 10.0.11 (x64)', '80.44.56884'],
+    ['Microsoft .NET SDK 10.0.303 (x64)', '10.3.326.37803'],
+    ['Microsoft .NET SDK 8.0.428 (x64)', '8.4.2826.52802'],
+    // None of these is a runtime or an SDK.
+    ['Microsoft ASP.NET Core 8.0.34 Targeting Pack (x64)', '8.0.34.26523'],
+    ['Microsoft ASP.NET Core Targeting Pack - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft ASP.NET Core 11.0.0-rc.1.24452.1 Targeting Pack (x64)', '11.0.0.24452'],
+    ['Microsoft .NET Toolset 11.0.101 (x64)', '44.4.63224'],
+    ['Microsoft .NET Runtime - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft.NET.Sdk.iOS.Manifest-9.0.100 (x64)', '18.0.9617'],
+    // Not in the list, and a 32-bit one, which the row would not update.
+    ['Microsoft Windows Desktop Runtime - 6.0.36 (x64)', '48.144.23186'],
+    ['Microsoft Windows Desktop Runtime - 9.0.23 (x86)', '72.92.52810'],
+    ['Microsoft .NET SDK 9.0.321 (x86) from Visual Studio', '9.3.2126.52810'],
+  ].map(row);
+  const found = Object.fromEntries(C.scanInstalled(pc, 'win32').map((h) => [h.name, h.version]));
+  assert.deepEqual(found, {
+    '.NET Desktop Runtime 8': '8.0.34',
+    '.NET Desktop Runtime 10': '10.0.16',
+    'ASP.NET Core Runtime 9': '9.0.23',
+    'ASP.NET Core Runtime 10': '10.0.11',
+    '.NET SDK 8': '8.0.428',
+    '.NET SDK 10': '10.0.303',
+  });
+  assert.deepEqual(C.scanInstalled(pc, 'darwin'), []);
+});
+
+test('every .NET runtime and SDK row is one the scan can find by the name Windows gives it', () => {
+  const C = require('../src/catalog');
+  const rows = C.builtinApps().filter((a) => /DotNet\.(DesktopRuntime|AspNetCore|SDK)\./.test(a.winget || ''));
+  assert.equal(rows.length, 12);
+  for (const a of rows) {
+    const [, major] = /(\d+)$/.exec(a.winget);
+    const name = `${a.detect.win32.replace(/\d+$/, '')}${major}.0.7 (x64)`;
+    assert.deepEqual(C.scanInstalled([{ DisplayName: name, DisplayVersion: '1.2.3' }], 'win32').map((h) => [h.id, h.version]), [[a.id, `${major}.0.7`]], name);
+  }
+});

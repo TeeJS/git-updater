@@ -138,8 +138,7 @@ function sameApp(name, needle, plat) {
 // (x64)", 11.0.1.50000) and a hidden part of the same name whose version is an internal number,
 // 88.4.63224. The highest version wins below, so the internal one would show as installed and no
 // update would ever be offered. The real version is in the name, so it is read from there.
-const DOTNET_RUNTIME = /^Microsoft (?:Windows Desktop Runtime|ASP\.NET Core(?: Runtime)?) (?:- )?(\d+\.\d+\.\d+(?:-[\w.]+)?)/i;
-const listedVersion = (e) => (DOTNET_RUNTIME.exec(e.name) || [])[1] || e.version;
+const listedVersion = (e) => (catalog.dotnetInstall(e.name) || {}).version || e.version;
 
 let cache = null; // cleared after installs so fresh versions show
 function clearCache() {
