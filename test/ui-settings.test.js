@@ -23,7 +23,7 @@ const settingsScreen = html.slice(settingsStart, scriptStart);
 const SETTINGS_IDS = [
   'portableRoot', 'browse', 'saveRoot', 'dateFormat',
   'startupSortEnabled', 'startupSortColumn', 'startupSortDirection', 'rememberFilters',
-  'checkOnOpen', 'autoCloseReopen', 'downloadLimitEnabled', 'downloadLimitMiB', 'saveDownloadLimit',
+  'checkOnOpen', 'updateAllInstalls', 'autoCloseReopen', 'downloadLimitEnabled', 'downloadLimitMiB', 'saveDownloadLimit',
   'selfCheckOnOpen', 'selfAutoUpdate', 'selfPreRel',
   'startAtLogin', 'keepRunning',
   'scheduleCheckEnabled', 'scheduleCheckCron', 'scheduleCheckPreview', 'scheduleCatchUp',
@@ -129,7 +129,7 @@ test('Esc and the buttons are wired; adding a portable app with no folder opens 
   assert.match(html, /\$\('openSettings'\)\.onclick = \(\) => showScreen\('settings'\)/);
   assert.match(html, /\$\('settingsBack'\)\.onclick = \(\) => showScreen\('main'\)/);
   assert.match(html, /e\.key === 'Escape' && !\$\('settingsScreen'\)\.hidden/);
-  assert.match(html, /showScreen\('settings'\); \$\('portableRoot'\)\.focus\(\)/);
+  assert.match(html, /showScreen\('settings'\); showSettingsTab\('apps'\); \$\('portableRoot'\)\.focus\(\)/);
 });
 
 test('force close sits directly after auto-close, warns about unsaved work, and is never taken from the window', () => {
