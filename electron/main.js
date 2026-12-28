@@ -119,6 +119,7 @@ function saveConfigFile(cfg) {
   if (cfg.loginAction != null && !autoupdate.LOGIN_ACTIONS.includes(cfg.loginAction)) delete cfg.loginAction;
   if (cfg.loginQuit != null) cfg.loginQuit = !!cfg.loginQuit;
   if (cfg.saveMemory != null) cfg.saveMemory = !!cfg.saveMemory;
+  if (cfg.updateAllInstalls != null) cfg.updateAllInstalls = !!cfg.updateAllInstalls;
   if (cfg.forceClose != null) cfg.forceClose = !!cfg.forceClose;
   if (cfg.adminPromptOnce != null) cfg.adminPromptOnce = !!cfg.adminPromptOnce;
   if (cfg.compactView != null) cfg.compactView = !!cfg.compactView;

@@ -65,7 +65,9 @@ The tarball has no such requirement, which is why it is the recommended Linux do
   Linux, or the portable folder — not from what some tool remembers doing. Next to it: the
   latest available version and a live status.
 - **Updates on your terms.** Per-app Check/Update buttons, or *Check all* / *Update all*
-  batches with live progress (Downloading 42% → Verifying → Installing). Each row has an
+  batches with live progress (Downloading 42% → Verifying → Installing). *Update all* only
+  updates what you already have; a Settings switch, off until you turn it on, makes it also
+  install the apps on your list that are not installed yet. Each row has an
   overflow menu: Edit, Force reinstall, Close app & update, View source, Preview selected
   file, Choose download…, Open folder, Stop tracking. *Choose download…* lists the latest
   release's files with why each does or does not suit this computer, and remembers your pick
@@ -207,7 +209,8 @@ the thing being replaced.
 2. **Add an app** (next to *Check all*) → type an app's name or paste its address → **Find**
    → in the list, press *Add as Portable* or *Add as Installer* on the source you want.
    To add several at once, use **Popular apps** (top right) instead.
-3. **Check all**, then **Update all**. That's it.
+3. **Check all**, then **Update all**. An app you don't have yet gets its own **Install** button.
+   That's it.
 
 Prefer beta builds for a specific app? Tick *include beta (pre-release) versions* when
 adding it.
