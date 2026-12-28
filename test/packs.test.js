@@ -319,3 +319,44 @@ test('storage: saved packs round-trip and damaged entries are skipped', () => {
   assert.deepEqual(back.map((p) => p.id), ['one', 'two']);
   assert.deepEqual(back[1].apps, [{ name: 'Runner', source: { type: 'gitlab', host: 'gitlab.com', project: 'a/b' } }]);
 });
+
+// --- Google's three AI apps (checked against WinGet, Homebrew and GitHub, 2026-12-27) ---------
+
+test('Google Gemini, Antigravity and its CLI come from the right place on each platform', () => {
+  const types = (id) => ['win32', 'darwin', 'linux'].map((p) => catalog.sourcesFor(catalog.appById(id), p).map((s) => s.type).join());
+  assert.deepEqual(types('googlegemini'), ['winget', 'brew', '']);
+  assert.deepEqual(types('googleantigravity'), ['winget', 'brew', '']);
+  // WinGet lists the CLI as a bare .exe and Homebrew as a command, forms git-updater does not
+  // install; the Mac files on GitHub are command-line tarballs, not a .app, so it is not offered there.
+  assert.deepEqual(types('googleantigravitycli'), ['github', '', 'github']);
+  assert.equal(catalog.appById('googleantigravitycli').only, 'portable');
+  assert.equal(catalog.detectFor({ type: 'winget', packageId: 'Google.Antigravity' }, 'win32'), 'Antigravity');
+});
+
+test('the Antigravity CLI release has a portable build for Windows and Linux', () => {
+  const core = require('../src/core');
+  const assets = ['agy_cli_linux_arm64.tar.gz', 'agy_cli_linux_x64.tar.gz', 'agy_cli_mac_arm64.tar.gz', 'agy_cli_mac_x64.tar.gz', 'agy_cli_windows_arm64.zip', 'agy_cli_windows_x64.zip']
+    .map((name) => ({ name, browser_download_url: `https://example.invalid/${name}` }));
+  for (const [plat, word, ext] of [['win32', 'windows', 'zip'], ['linux', 'linux', 'tar.gz']]) {
+    for (const arch of ['x64', 'arm64']) assert.equal(core.pickAsset(assets, 'portable', arch, null, plat).name, `agy_cli_${word}_${arch}.${ext}`);
+  }
+});
+
+test('an installed name listed under "not" is never read as the app', () => {
+  const scan = (plat, ...names) => catalog.scanInstalled(names.map((DisplayName) => ({ DisplayName, DisplayVersion: '2.1' })), plat).map((a) => a.id);
+  assert.deepEqual(scan('win32', 'Gemini', 'Antigravity 2.43.1'), ['googlegemini', 'googleantigravity']);
+  assert.deepEqual(scan('darwin', 'Gemini.app', 'Antigravity.app'), ['googlegemini', 'googleantigravity']);
+  // MacPaw's duplicate finder, and Google's separate editor.
+  assert.deepEqual(scan('darwin', 'Gemini 2.app', 'Antigravity IDE.app'), []);
+  assert.deepEqual(scan('win32', 'Antigravity IDE (User)'), []);
+  // The other app beside the real one does not hide it.
+  assert.deepEqual(scan('darwin', 'Gemini 2.app', 'Gemini.app'), ['googlegemini']);
+  assert.deepEqual(scan('darwin', 'Gemini.app', 'Gemini 2.app'), ['googlegemini']);
+
+  const { sameApp } = require('../src/detect');
+  assert.equal(sameApp('Antigravity 2.43.1', 'Antigravity', 'win32'), true);
+  assert.equal(sameApp('Gemini', 'Google Gemini', 'win32'), true);
+  assert.equal(sameApp('Antigravity IDE', 'Antigravity', 'win32'), false);
+  assert.equal(sameApp('Antigravity', 'antigravity-cli', 'win32'), false);
+  assert.equal(sameApp('Antigravity CLI', 'Antigravity', 'win32'), false);
+});

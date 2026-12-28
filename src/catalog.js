@@ -254,6 +254,15 @@ function installedKey(displayName) {
     .replace(/[^a-z0-9]+/g, '');
 }
 
+// Is this installed name one the app's row says is a DIFFERENT app (`not` in shortcuts.json)?
+// Compared word by word from the start, keeping version numbers whole: "Gemini 2" covers
+// "Gemini 2.app" but not "Gemini 2.5.1", and "Antigravity IDE" covers "Antigravity IDE (User)".
+const nameWords = (s) => String(s || '').toLowerCase().replace(/\.(app|exe)$/, '').split(/[^a-z0-9.]+/).filter(Boolean);
+function isNot(app, installedName) {
+  const words = nameWords(installedName);
+  return (app.not || []).some((n) => nameWords(n).every((w, i) => words[i] === w));
+}
+
 // installed: [{ DisplayName, DisplayVersion }]. -> [{ id, name, displayName, version }], one
 // row per known app found, in list order. An app found more than once reports its highest version.
 function scanInstalled(installed, platform) {
@@ -278,16 +287,15 @@ function scanInstalled(installed, platform) {
 
   // 2. Every other listed app, by name.
   if (plat !== 'linux') {
-    const byKey = new Map();
+    const byKey = new Map(); // name key -> its rows, highest version first
     for (const e of rows) {
       const key = installedKey(e.DisplayName);
-      if (!key) continue;
-      const prev = byKey.get(key);
-      if (!prev || cmpVersion(e.DisplayVersion || '0', prev.DisplayVersion || '0') > 0) byKey.set(key, e);
+      if (key) byKey.set(key, [...(byKey.get(key) || []), e]);
     }
+    for (const list of byKey.values()) list.sort((a, b) => cmpVersion(b.DisplayVersion || '0', a.DisplayVersion || '0'));
     for (const app of builtinApps()) {
       if (!app.listed || app.scan === false || SCAN_SKIP_CATEGORIES.has(app.category) || found.has(app.id) || !offered(app)) continue;
-      const hit = [app.name, ...app.aliases].map((n) => byKey.get(squash(n))).find(Boolean);
+      const hit = [app.name, ...app.aliases].map((n) => (byKey.get(squash(n)) || []).find((e) => !isNot(app, e.DisplayName))).find(Boolean);
       if (hit) put(app, hit);
     }
   }
@@ -359,10 +367,11 @@ function names() {
 // True = not a match, however alike the two names look.
 function ownedByAnother(installedName, needle) {
   const { owners, means } = names();
-  const mine = owners.get(installedKey(installedName));
-  if (!mine) return false;
   const theirs = means.get(squash(String(needle || '').replace(/\.(app|exe)$/i, '')));
   if (!theirs) return false;
+  if ([...theirs].every((id) => isNot(appById(id), installedName))) return true;
+  const mine = owners.get(installedKey(installedName));
+  if (!mine) return false;
   return ![...theirs].some((id) => mine.has(id));
 }
 
@@ -374,7 +383,7 @@ function ownedByAnother(installedName, needle) {
 // "Adobe.Acrobat.Reader.64-bit", Homebrew calls HandBrake "handbrake-app". src/shortcuts.json
 // maps the names people use to the place the app really comes from:
 //
-//   { name, category, description, aliases?, winget?, brew?, repo?, platforms?, detect? }
+//   { name, category, description, aliases?, winget?, brew?, repo?, platforms?, detect?, not? }
 //
 //   description  one line, at most 100 characters, saying what the app is. Every row has
 //                one: it is the tooltip in the Popular apps window.
@@ -396,6 +405,8 @@ function ownedByAnother(installedName, needle) {
 //   detect  { <platform>: name } — what the installed app is inventoried as, for the rare
 //           app its own name cannot find. A packaged (MSIX) Windows app is listed under its
 //           package identity: Windows App is "MicrosoftCorporationII.Windows365".
+//   not     installed names that look like this app and are a different one: MacPaw's
+//           "Gemini 2" is not Google Gemini, "Antigravity IDE" is not Antigravity.
 //
 // Every winget id and brew token in that file was checked against the live index when it
 // was added (test/catalog.test.js checks the shape; the indexes themselves change, and a
@@ -483,7 +494,7 @@ function builtinApps() {
     seenId.add(id);
     // Where the GitHub project ships builds: the catalog row's limit, else the shortcut's own
     // `platforms` (Rectangle is a macOS app; its repo must not be offered on Windows).
-    out.push({ id, name: s.name, category: s.category, description: s.description, listed: true, aliases: s.aliases || [], winget: s.winget, brew: s.brew, repo: s.repo, repoPlatforms: (row && row.platforms) || s.platforms, detect: s.detect, only: s.type === 'installer' || s.type === 'portable' ? s.type : undefined, also: Array.isArray(s.also) ? s.also : undefined, scan: s.scan !== false });
+    out.push({ id, name: s.name, category: s.category, description: s.description, listed: true, aliases: s.aliases || [], winget: s.winget, brew: s.brew, repo: s.repo, repoPlatforms: (row && row.platforms) || s.platforms, detect: s.detect, not: s.not, only: s.type === 'installer' || s.type === 'portable' ? s.type : undefined, also: Array.isArray(s.also) ? s.also : undefined, scan: s.scan !== false });
   }
   for (const c of CATALOG) {
     if (seenRepo.has(c.repo.toLowerCase())) continue;
