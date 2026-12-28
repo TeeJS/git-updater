@@ -24,7 +24,9 @@
       radial-gradient(700px 500px at 0% 0%, rgba(88,166,255,.06), transparent 55%);
     background-attachment: fixed;
   }
-  .wrap { max-width: 900px; margin: 0 auto; }
+  /* The list uses the whole window. Settings is text and forms, so it stays a readable width. */
+  .wrap { margin: 0 auto; }
+  #settingsScreen { max-width: 900px; margin: 0 auto; }
   header { display: flex; align-items: center; gap: .7rem; margin-bottom: .8rem; }
   .logo { width: 28px; height: 28px; flex: none; display: grid; place-items: center; }
   .logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -176,6 +178,13 @@
   .auto-cell { display: flex; justify-content: center; align-items: center; }
   .table-header > .auto-cell .sort-button { text-align: center; }
   .table-header > .auto-cell .sort-button { line-height: 1.15; }
+  /* Wide card: half of the extra width goes to the name, the rest to the versions and the status,
+     so a long version ("4.0.2.263060742") is shown whole. Every width here is worked out from the
+     card alone, never from a row's text, or the columns of two rows would not line up. */
+  @container (min-width: 1000px) {
+    .table-header,
+    .app-row { grid-template-columns: 24px minmax(0, 3fr) 66px minmax(130px, 1fr) minmax(130px, 1fr) minmax(170px, 1fr) 64px 100px; }
+  }
   /* Narrow card: hide the Type column (container query on the card, not the viewport). */
   @container (max-width: 800px) {
     .table-header,
@@ -259,15 +268,13 @@
   /* Compact view (the Compact switch in the header, remembered). One line per app: status dot,
      name, current → available, the action button. The lines flow into as many columns as the
      window has room for (400px or more each, so two at the 920px first-run width and one when it
-     is narrower), across the full window width.
+     is narrower).
      Source and type move to the name's tooltip and the ⋯ menu. Nothing below applies without
      body.compact, so the ordinary list is untouched. */
   .compact-switch { font-size: .8rem; gap: .3rem; color: var(--muted); cursor: pointer; }
   /* The header must stay on one line down to the 720px minimum. Where Scan this PC is shown there
      is no room left for the word at that width, so only the box stays (its tooltip names it). */
   @media (max-width: 850px) { .top-actions:has(#scanPc:not([hidden])) .compact-switch span { display: none; } }
-  body.compact .wrap { max-width: none; }
-  body.compact #settingsScreen { max-width: 900px; margin: 0 auto; }
   body.compact .table-header, body.compact #updateSel { display: none; }
   body.compact #rows { columns: 400px; column-gap: 22px; column-rule: 1px solid var(--border); }
   body.compact .app-row { grid-template-columns: 9px minmax(3rem, max-content) minmax(7rem, 1fr) auto; column-gap: 8px; padding: .16rem 0; break-inside: avoid; }
