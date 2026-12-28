@@ -296,7 +296,8 @@ async function closeForUpdate(repo, key, opts, before) {
 // before? Some quit without installing anything and still report success (foobar2000 started
 // without administrator rights), and the row then said "updated" every time. An installer may
 // also finish in the background after its first process ends, so an unchanged version is read
-// again for a while before it is believed. -> the version still shown, or null when it changed
+// again for a while before it is believed. The texts are compared, not the versions: 1.2.3+5 and
+// 1.2.3+6 count as equal versions, and any change proves something was installed. -> the version still shown, or null when it changed
 // or there is nothing to compare: no version shown before, or none now.
 const RECHECK_WAITS = [1000, 2000, 3000, 4000, 5000];
 async function stillAt(before, repo, waits = RECHECK_WAITS) {
@@ -307,7 +308,7 @@ async function stillAt(before, repo, waits = RECHECK_WAITS) {
     try {
       now = await detect.installedVersion(...core.lookupNames(repo));
     } catch {}
-    if (!now || core.cmpVersion(now, before) !== 0) return null;
+    if (!now || now !== before) return null;
     if (i >= waits.length) return now;
     await new Promise((resolve) => setTimeout(resolve, waits[i]));
   }
@@ -782,9 +783,11 @@ async function handleRepo(repo, id, st, opts) {
     // The installer reported success (`code` is its exit code): the failed result to give when
     // the machine still shows the old version, else null. Nothing is recorded then, so the
     // row keeps the version that is really there. Not asked for a reinstall of the same
-    // version, nor when Windows finishes the install at the next restart (3010).
+    // version, nor when Windows finishes the install at the next restart (3010), nor for a
+    // release named by a word ("release-b"): that is followed by its recorded tag (see isNew
+    // above), and the app may show one version for ever.
     async function notInstalled(code) {
-      if (!isNew || (isWin && code === 3010)) return null;
+      if (!isNew || (isWin && code === 3010) || !/^\d/.test(core.normTag(latest))) return null;
       const still = await stillAt(shownBefore, repo, opts.recheckWaits);
       if (!still) return null;
       const name = core.appName(repo);

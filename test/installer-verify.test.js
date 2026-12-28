@@ -24,7 +24,7 @@ const windowsOnly = process.platform !== 'win32' && 'the administrator helper is
 
 // Runs one update of an installer app. `shown` is what the machine shows at each reading: the
 // first before the install, the rest after it (the last one repeats).
-async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26.5' }) {
+async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26.5', recorded = null }) {
   const real = {
     getLatestRelease: sources.getLatestRelease, downloadAsset: github.downloadAsset, verifyDigest: github.verifyDigest,
     isRunning: detect.isRunning, clearCache: detect.clearCache, installedVersion: detect.installedVersion, installedFlavor: detect.installedFlavor,
@@ -32,6 +32,7 @@ async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-verify-'));
   const statePath = path.join(dir, 'state.json');
+  if (recorded) fs.writeFileSync(statePath, JSON.stringify({ [KEY]: { tag: recorded, version: recorded } }));
   const seen = { started: 0, reads: 0, cleared: 0, opened: [], aside: [] };
   sources.getLatestRelease = async () => ({
     tag_name: latest,
@@ -83,6 +84,15 @@ test('what cannot be compared is not called a failure', async () => {
   assert.equal((await update({ shown: ['2.25.9', null] })).result.status, 'updated', 'no version shown any more');
   // Its own numbering: changed, though not to the number of the release.
   assert.equal((await update({ shown: ['152.1.94.117', '152.1.95.10'], latest: '1.95.10' })).result.status, 'updated');
+  // Any change in the text is a change, also one that does not count as a newer version.
+  for (const [before, after] of [['1.2.3+5', '1.2.3+6'], ['2.0 (100)', '2.0 (101)'], ['3.1a', '3.1b'], ['1.26', '1.26.0']]) {
+    assert.equal((await update({ shown: [before, after], latest: '9.0' })).result.status, 'updated', `${before} -> ${after}`);
+  }
+  // A release named by a word is followed by its recorded name: the version cannot tell, and
+  // without the record the same update would come back at every Check.
+  const word = await update({ shown: ['1.0'], latest: 'release-b', recorded: 'release-a' });
+  assert.equal(word.result.status, 'updated');
+  assert.equal(word.saved.tag, 'release-b');
   // The same version on purpose.
   assert.equal((await update({ shown: ['2.26.5'], opts: { force: true } })).result.status, 'updated');
 });
