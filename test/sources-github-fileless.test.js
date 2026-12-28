@@ -150,12 +150,19 @@ const path = require('node:path');
 const detect = require('../src/detect');
 const runner = require('../src/runner');
 
+// The runner checks for the computer it runs on, so these releases carry a file for that one.
+const fileHere = (v) => {
+  const name = { win32: `tesseract-${v}-x64-setup.exe`, darwin: `tesseract-${v}-${process.arch}.dmg` }[process.platform] || `tesseract_${v}_${process.arch === 'x64' ? 'amd64' : process.arch}.deb`;
+  return { name, browser_download_url: `https://github.com/tesseract-ocr/tesseract/releases/download/${v}/${name}` };
+};
+const here = TESSERACT.map((r) => (r.assets.length ? { ...r, assets: [fileHere(r.tag_name)] } : r));
+
 test('a check says which release was passed over, whether the app is up to date or not installed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-fileless-'));
   const real = { installedVersion: detect.installedVersion, clearCache: detect.clearCache };
   detect.clearCache = () => {};
   try {
-    await withReleases(TESSERACT, async () => {
+    await withReleases(here, async () => {
       // Installed from the 5.5.3 file (the registry adds the build date): up to date, not "Update".
       detect.installedVersion = async () => '5.5.3.20260724';
       let { results } = await runner.run({ repos: [{ ...entry }] }, { mode: 'check', statePath: path.join(dir, 'state.json') });
@@ -171,7 +178,7 @@ test('a check says which release was passed over, whether the app is up to date 
       assert.equal(results[0].newerWithoutFile, '5.5.4');
     });
     // An ordinary app carries no such field.
-    await withReleases(TESSERACT.slice(1), async () => {
+    await withReleases(here.slice(1), async () => {
       const { results } = await runner.run({ repos: [{ ...entry }] }, { mode: 'check', statePath: path.join(dir, 'state.json') });
       assert.equal('newerWithoutFile' in results[0], false);
     });
