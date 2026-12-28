@@ -57,7 +57,8 @@ function card(c, id, version) {
   head.appendChild(el('span', 'src-badge s-' + c.sourceType, c.listedBy));
   if (c.curated) head.appendChild(el('span', 'src-badge', 'Curated'));
   if (c.channel) head.appendChild(el('span', 'src-badge', c.channel));
-  if (c.tracked) head.appendChild(el('span', 'src-badge', 'Already tracked'));
+  if (c.tracked) head.appendChild(el('span', 'src-badge s-have', 'In your list'));
+  else if (c.installed) head.appendChild(el('span', 'src-badge s-have', 'Installed on this PC'));
   box.appendChild(head);
 
   const meta = el('div', 'opt-meta', 'Checking what this computer would get…');
@@ -92,10 +93,15 @@ function card(c, id, version) {
         } else {
           line(typeLabel(type), `not available — ${file.reason}`);
         }
-        const button = el('button', file.ok ? 'primary' : null, `Add as ${typeLabel(type)}`);
-        button.disabled = !file.ok || adding;
-        button.onclick = () => { if (version === generation) void add(c, id, type, false, version); };
-        addButtons.push({ button, available: file.ok });
+        // Already in the list as this type: there is nothing to add, so the button says so.
+        // The other type can still be added; the list may hold both.
+        const have = !!c.trackedTypes?.includes(type);
+        const available = file.ok && !have;
+        const button = el('button', available ? 'primary' : null, have ? 'In your list' : `Add as ${typeLabel(type)}`);
+        if (have) button.title = `Already in your list as ${typeLabel(type)}`;
+        button.disabled = !available || adding;
+        button.onclick = () => { if (available && version === generation) void add(c, id, type, false, version); };
+        addButtons.push({ button, available });
         actions.appendChild(button);
       }
     } catch (e) {

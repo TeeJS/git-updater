@@ -1152,13 +1152,57 @@ function searchInput(input) {
   return { text: text.trim(), prerelease };
 }
 
+// The types ("installer", "portable") this source is in the list as. One app may be in it as both.
+const typesInList = (cfg, source) => {
+  const k = sources.keyParts(source);
+  return cfg.repos.filter((r) => r.owner === k.owner && r.repo === k.repo).map((r) => r.type);
+};
+
+// Is a search result an app that is already installed on this computer? -> (candidate) => boolean.
+// Only an app from the built-in list can say yes, by the exact rules "Scan this PC" uses. The
+// main list's own lookup (detect.installedVersion) is loose, which is right for an app the user
+// chose and wrong for a stranger's: measured on a real PC, it called Discord Canary and several
+// Obsidian and PowerToys add-ons installed. A result this cannot be sure of says nothing.
+// This only adds a label, so a failed look at the PC never fails the search.
+async function installedCheck() {
+  let found = new Set();
+  let packages = new Set(); // identities of the packaged (MSIX) apps
+  try {
+    const rows = await detect.allInstalled();
+    packages = new Set(rows.filter((e) => e.packaged).map((e) => String(e.name).toLowerCase()));
+    found = new Set(catalog.scanInstalled(rows.filter((e) => !e.packaged), process.platform).map((hit) => hit.id));
+  } catch (e) {
+    log(`search: installed apps not read: ${e && e.message ? e.message : e}`);
+  }
+  return async (c) => {
+    if (!c.appId) return false;
+    if (found.has(c.appId)) return true;
+    try {
+      // A command-line program is on no system list, and a packaged app is there under its
+      // identity: the one the built-in list gives, or simply the app's name ("Claude"). Exact only.
+      const { owner, repo } = sources.keyParts(c.source);
+      const spec = c.source.type === 'github' ? program.specFor({ owner, repo, type: 'installer' }) : null;
+      if (spec) return !!(await program.installedVersion(spec));
+      const identity = catalog.detectFor(c.source, process.platform) || c.name;
+      return packages.has(String(identity).toLowerCase());
+    } catch {
+      return false;
+    }
+  };
+}
+
 async function resolveAppSearch(input) {
   const { text, prerelease } = searchInput(input);
   const id = ++nextSearchId;
   const { kind, candidates: resolved } = await sources.resolve(text, sources.makeCtx(), { catalog: catalogLookup });
+  const onThisPc = await installedCheck();
   const cfg = readConfig();
-  const tracked = trackedKeys(cfg);
-  const candidates = resolved.map((c) => c.error ? c : { ...c, tracked: isTracked(tracked, c.source) });
+  const candidates = await Promise.all(resolved.map(async (c) => {
+    if (c.error) return c;
+    const trackedTypes = typesInList(cfg, c.source);
+    const tracked = trackedTypes.length > 0;
+    return { ...c, tracked, trackedTypes, installed: !tracked && await onThisPc(c) };
+  }));
   const autoPick = candidates.indexOf(sources.autoPick(candidates, cfg.sourcePreference));
   return { id, text, prerelease, kind, candidates, autoPick, typePreference: cfg.typePreference, previews: new Map() };
 }
@@ -1181,7 +1225,7 @@ function searchData(search) {
   const notes = [];
   candidates.forEach((c, index) => {
     if (c.error) notes.push(String(c.error));
-    else cards.push({ index, name: c.name, sourceType: c.source.type, listedBy: c.listedBy, curated: c.curated, channel: c.channel, tracked: c.tracked });
+    else cards.push({ index, name: c.name, sourceType: c.source.type, listedBy: c.listedBy, curated: c.curated, channel: c.channel, tracked: c.tracked, trackedTypes: c.trackedTypes, installed: c.installed });
   });
   return { id, text, prerelease, candidates: cards, notes, autoPick, typePreference };
 }

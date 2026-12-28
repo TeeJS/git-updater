@@ -42,7 +42,7 @@ function makeWebContents(url) {
   return wc;
 }
 
-function mainHarness({ results = {}, previews = {}, cfg, platform = process.platform, p = path, dir = path.join(root, 'electron'), mainUrl } = {}) {
+function mainHarness({ installed = [], scanHits = [], identities = {}, programs = {}, results = {}, previews = {}, cfg, platform = process.platform, p = path, dir = path.join(root, 'electron'), mainUrl } = {}) {
   const config = cfg || { repos: [], sourcePreference: [], typePreference: null, portableRoot: '/tmp/p' };
   const handlers = {};
   const windows = [];
@@ -89,8 +89,16 @@ function mainHarness({ results = {}, previews = {}, cfg, platform = process.plat
     win: mainWin,
     popularWin: null,
     sources,
-    catalog: { lookup: () => null },
-    detect: { osRelease: () => ({}) },
+    catalog: {
+      lookup: () => null,
+      scanInstalled: (rows) => scanHits.filter((h) => rows.some((e) => e.name === h.name)),
+      detectFor: (source) => identities[source.repo || source.packageId],
+    },
+    detect: {
+      osRelease: () => ({}),
+      allInstalled: async () => { if (installed instanceof Error) throw installed; return installed; },
+    },
+    program: { specFor: (r) => (r.repo in programs ? { repo: r.repo } : null), installedVersion: async (s) => programs[s.repo] },
     shell: { openExternal: async () => {} },
     readConfig: () => config,
     log: () => {},
@@ -219,6 +227,37 @@ test('results:search validates its input', async () => {
   for (const bad of [null, { text: '', prerelease: false }, { text: '  ', prerelease: false }, { text: 'x'.repeat(2049), prerelease: false }, { text: 'vlc', prerelease: 'yes' }, { text: 42, prerelease: false }]) {
     await assert.rejects(async () => h.call('results:search', e, bad), /up to 2048 characters/);
   }
+});
+
+test('a search result says which types are in the list, and otherwise whether the app is installed', async () => {
+  const names = ['listed', 'both', 'scanned', 'packaged', 'Claude', 'tool', 'missingtool', 'absent'];
+  const candidates = [...names.map((n) => gh(n, { appId: n })), gh('stranger')];
+  const h = mainHarness({
+    cfg: { repos: [{ owner: 'o', repo: 'listed', type: 'installer' }, { owner: 'o', repo: 'both', type: 'installer' }, { owner: 'o', repo: 'both', type: 'portable' }, { owner: 'other', repo: 'absent', type: 'installer' }], sourcePreference: [], typePreference: null },
+    installed: [{ name: 'listed', version: '1' }, { name: 'scanned', version: '1' }, { name: 'stranger', version: '1' }, { name: 'Pkg.Identity', version: '2', packaged: true }, { name: 'claude', version: '20', packaged: true }],
+    scanHits: [{ id: 'listed', name: 'listed' }, { id: 'scanned', name: 'scanned' }],
+    identities: { packaged: 'Pkg.Identity' },
+    programs: { tool: '1.6.4', missingtool: null },
+    results: { x: { kind: 'name', candidates } },
+  });
+  const { e } = await h.openAdd();
+  const cards = JSON.parse(JSON.stringify(await h.call('results:search', e, { text: 'x', prerelease: false }))).candidates;
+  const by = Object.fromEntries(cards.map((c) => [c.name, c]));
+  assert.deepEqual(by.listed.trackedTypes, ['installer']);
+  assert.deepEqual(by.both.trackedTypes, ['installer', 'portable']);
+  assert.equal(by.listed.tracked, true);
+  assert.equal(by.listed.installed, false, 'an app in the list says that instead');
+  assert.deepEqual(names.slice(2).map((n) => by[n].installed), [true, true, true, true, false, false]);
+  assert.equal(by.absent.tracked, false, 'the same name from another owner is not in the list');
+  assert.equal(by.stranger.installed, false, 'an app the built-in list does not know is never called installed');
+});
+
+test('a failed look at the installed apps does not fail the search', async () => {
+  const h = mainHarness({ installed: new Error('no inventory'), results: { a: { kind: 'name', candidates: [gh('a', { appId: 'a' })] } } });
+  const { e } = await h.openAdd();
+  const s = await h.call('results:search', e, { text: 'a', prerelease: false });
+  assert.equal(s.candidates.length, 1);
+  assert.equal(s.candidates[0].installed, false);
 });
 
 test('a stale search id or a bad index is refused', async () => {
@@ -474,6 +513,37 @@ test('add window: searching and closing are locked while an add is in flight', a
   assert.equal(win.nodes.status.className, 'bad');
   for (const id of ['query', 'find', 'prerelease', 'close']) assert.equal(win.nodes[id].disabled, false, id);
   assert.equal(portable.disabled, false);
+});
+
+test('add window: a type already in the list is a grey "In your list", the other type can still be added', async () => {
+  const win = addWindow();
+  await settle();
+  win.submit('app');
+  const d = data(9, 'app', ['Listed', 'Installed', 'New']);
+  Object.assign(d.candidates[0], { tracked: true, trackedTypes: ['installer'], installed: false });
+  Object.assign(d.candidates[1], { tracked: false, trackedTypes: [], installed: true });
+  win.pending.search[0].resolve(d);
+  await settle();
+  const file = { ok: true, file: 'a.zip', host: 'h', checksum: 'published' };
+  for (let i = 0; i < 3; i++) { win.pending.inspect[i].resolve({ ...info, types: { installer: file, portable: file } }); await settle(); }
+  const cards = findAll(win.nodes.list, (n) => n.className === 'opt');
+  const badge = (c) => findAll(c, (n) => n.className === 'src-badge s-have').map((n) => n.textContent);
+  assert.deepEqual(cards.map(badge), [['In your list'], ['Installed on this PC'], []]);
+  const [have, other] = findAll(cards[0], (n) => n.tag === 'button');
+  assert.equal(have.textContent, 'In your list');
+  assert.equal(have.disabled, true);
+  assert.equal(have.className, '', 'not drawn as an orange action');
+  have.onclick();
+  assert.equal(win.calls.add.length, 0);
+  assert.equal(other.textContent, 'Add as Portable');
+  assert.equal(other.disabled, false);
+  // A failed add unlocks the window, and must not bring the grey button to life.
+  other.onclick();
+  win.pending.add[0].resolve({ error: 'no' });
+  await settle();
+  assert.equal(have.disabled, true);
+  assert.equal(other.disabled, false);
+  assert.equal(findAll(cards[1], (n) => n.tag === 'button')[0].textContent, 'Add as Installer', 'an installed app can still be added');
 });
 
 test('add window: a handoff with no results shows the empty state with the text filled in', async () => {
