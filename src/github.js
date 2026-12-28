@@ -311,7 +311,14 @@ async function findByTagPrefix(owner, repo, prefix, includePrerelease) {
   const all = [];
   let hit = null;
   for (let page = 1; page <= TAG_PREFIX_MAX_PAGES; page++) {
-    const list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=100&page=${page}`);
+    let list;
+    try {
+      list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=100&page=${page}`);
+    } catch (e) {
+      // With a hit in hand this page was only a second look; a rate limit must still be heard.
+      if (!hit || e.rateLimited) throw e;
+      break;
+    }
     if (!list || list.length === 0) break;
     all.push(...list);
     hit = newestFirst(all).find((r) => !r.draft && (includePrerelease || !r.prerelease) && String(r.tag_name || '').startsWith(prefix)) || null;

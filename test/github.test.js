@@ -446,6 +446,12 @@ test('a tag prefix finds the newest of its day, also when that day continues on 
     assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true, tagPrefix: 'desktop-' })).tag_name, 'desktop-v10');
     assert.equal(calls.length, 2);
   });
+  // The second page was only a second look: when it fails, the first page's hit stands.
+  await withReleases([first], async () => {
+    const ok = global.fetch;
+    global.fetch = async (url) => (/[?&]page=2/.test(url) ? { status: 500, ok: false, headers: { get: () => null }, json: async () => ({}), text: async () => '' } : ok(url));
+    assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true, tagPrefix: 'desktop-' })).tag_name, 'desktop-v9');
+  });
   // No second request when the day is complete on the first page.
   await withReleases([[...first.slice(0, 99), rel('desktop-v8', '2026-05-04T00:00:00Z')], second], async (calls) => {
     assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true, tagPrefix: 'desktop-' })).tag_name, 'desktop-v9');
