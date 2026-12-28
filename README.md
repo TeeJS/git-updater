@@ -95,6 +95,12 @@ The tarball has no such requirement, which is why it is the recommended Linux do
   and Ubuntu family Linux the same switch installs `.deb` updates together behind one password
   prompt. It needs `pkexec`: if that is not installed, Settings says so under the switch and offers
   to install it.
+- **Two command-line programs, installed properly.** Google Antigravity CLI (Windows, macOS, Linux)
+  and Agent Room (Windows) have no setup program. Added as *Installer*, git-updater puts the program
+  in the folder its own install script uses, runs Google's `agy install` step so a new terminal finds
+  `agy`, and puts the previous version back if anything fails. A checksum is required, and on Windows
+  the publisher's signature is checked too. Agent Room's skill text still updates separately, with
+  `agent-room update-skill`.
 - **Quiet by default.** Out of the box nothing runs at startup, nothing phones home, and
   closing the window quits — on macOS too, where it does not linger in the dock. If you would
   rather it stayed available, Settings has two switches, both off until you turn them on:

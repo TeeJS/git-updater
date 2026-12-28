@@ -24,6 +24,7 @@ const path = require('path');
 const core = require('../core');
 const github = require('../github');
 const net = require('./net');
+const program = require('../program');
 const { assetTable } = require('../platform/assets');
 
 // ---------------------------------------------------------------------------
@@ -347,6 +348,9 @@ function pick(entry, rel, h) {
   // GitHub entries are untouched, including the long-standing rule that a hand-pinned
   // asset pattern is taken literally.
   if (isGithub(entry)) {
+    // A command-line program has one exact file per computer (src/program.js).
+    const prog = program.specFor(entry, h.platform);
+    if (prog) return program.pickAsset(prog, rel.assets, h.platform, h.arch);
     if (entry.asset) return core.matchAsset(rel.assets, entry.asset);
     return continued(entry, rel.assets, h) || core.pickAsset(rel.assets, entry.type, h.arch, h.flavor, h.platform, h.osRelease);
   }
@@ -412,7 +416,7 @@ function selectSourced(entry, rel, h) {
 // stated facts (architecture, scope, locale) rather than names — there is no list to show,
 // and several rows there can share one file name, so a name could not tell them apart.
 const FILE_LISTS = new Set(['github', 'gitea', 'gitlab', 'folder']);
-const canChooseFile = (entry) => FILE_LISTS.has(sourceOf(entry).type);
+const canChooseFile = (entry) => FILE_LISTS.has(sourceOf(entry).type) && !program.specFor(entry);
 function requireFileList(entry) {
   if (canChooseFile(entry)) return;
   throw new Error(`${provider(sourceOf(entry).type).label} names the one file for this app itself, so there is no list to choose from`);

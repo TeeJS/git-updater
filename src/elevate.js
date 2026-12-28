@@ -119,6 +119,26 @@ function runHelper(exe, args, spawn = childProcess.spawn) {
   });
 }
 
+// Does this .exe carry a valid publisher signature? Asked of the helper's --verify, which starts
+// nothing and asks for no permission. -> true | false | null (there is no helper to ask).
+async function isSigned(file, { helperPath, stageBase, spawn } = {}) {
+  if (!helperPath) return null;
+  let jobDir = null;
+  try {
+    jobDir = fs.mkdtempSync(path.join(stageBase, 'signed-'));
+    const job = path.join(jobDir, 'verify.txt');
+    const sha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    fs.writeFileSync(job, helper.jobText([{ file, sha256, kind: 'exe' }]));
+    const r = await runHelper(helperPath, ['--verify', '--job', job], spawn);
+    const [code] = r.code === CODES.ok ? helper.parseResults(r.stdout, 1) : [null];
+    return code === CODES.ok ? true : code === null ? null : false;
+  } catch {
+    return null;
+  } finally {
+    if (jobDir) fs.rmSync(jobDir, { recursive: true, force: true });
+  }
+}
+
 // Why an installer was not run, or how it ended, in the words a row shows.
 const REFUSED = {
   [CODES.hashMismatch]: 'the installer changed after it was downloaded, so it was not run — Retry',
@@ -692,7 +712,7 @@ async function finishMac(entries, opts) {
 }
 
 module.exports = {
-  switchesFor, setAsideEntry, discard, finish, runHelper, exitReason, DECLINED, TIMEOUT_SECS,
+  switchesFor, setAsideEntry, discard, finish, runHelper, isSigned, exitReason, DECLINED, TIMEOUT_SECS,
   linuxTools, parseAdminOutput, linuxReason, ADMIN_SCRIPT, PKEXEC_DISMISSED,
   linuxStatus, installPkexecInTerminal, INSTALL_PKEXEC, INSTALL_PKEXEC_IN_TERMINAL,
   macTools, checkPackage, runTool, macPrompt, macReason, MAC_ADMIN_SCRIPT, MAC_RUNNER, MAC_CANCELLED, MAC_TOOLS,

@@ -326,10 +326,10 @@ test('Google Gemini, Antigravity and its CLI come from the right place on each p
   const types = (id) => ['win32', 'darwin', 'linux'].map((p) => catalog.sourcesFor(catalog.appById(id), p).map((s) => s.type).join());
   assert.deepEqual(types('googlegemini'), ['winget', 'brew', '']);
   assert.deepEqual(types('googleantigravity'), ['winget', 'brew', '']);
-  // WinGet lists the CLI as a bare .exe and Homebrew as a command, forms git-updater does not
-  // install; the Mac files on GitHub are command-line tarballs, not a .app, so it is not offered there.
-  assert.deepEqual(types('googleantigravitycli'), ['github', '', 'github']);
-  assert.equal(catalog.appById('googleantigravitycli').only, 'portable');
+  // The CLI is one program file from Google's GitHub releases on every system: Installer puts it
+  // in Google's own folder (src/program.js), Portable in the user's (Windows and Linux).
+  assert.deepEqual(types('googleantigravitycli'), ['github', 'github', 'github']);
+  assert.equal(catalog.appById('googleantigravitycli').only, undefined);
   assert.equal(catalog.detectFor({ type: 'winget', packageId: 'Google.Antigravity' }, 'win32'), 'Antigravity');
 });
 

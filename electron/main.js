@@ -21,6 +21,7 @@ const detect = require('../src/detect');
 const platform = require('../src/platform');
 const paths = require('../src/paths');
 const catalog = require('../src/catalog');
+const program = require('../src/program');
 const selfupdate = require('../src/selfupdate');
 const sources = require('../src/sources');
 const packs = require('../src/packs');
@@ -439,7 +440,7 @@ async function runBackgroundInstall(what) {
       let result;
       try {
         lock = state.acquireLock();
-        const out = await runner.run(config, { only: key, autoClose, forceClose: autoClose && !!cfg.forceClose, unattended: true, inUse: whoUsesFolder });
+        const out = await runner.run(config, { only: key, autoClose, forceClose: autoClose && !!cfg.forceClose, unattended: true, inUse: whoUsesFolder, isSigned });
         result = out.results[0];
       } catch (e) {
         result = { status: 'failed', reason: e && e.message ? e.message : String(e) };
@@ -612,6 +613,11 @@ ipcMain.handle('state:get', () => state.load());
 
 // Locally-installed version + presence per app, BEFORE checking GitHub.
 // Installer -> uninstall-registry DisplayVersion; Portable -> our manifest + folder.
+// A command-line program (src/program.js) is on no system list: it is asked itself.
+const installedVersionOf = (r) => {
+  const prog = program.specFor(r);
+  return prog ? program.installedVersion(prog) : detect.installedVersion(...core.lookupNames(r));
+};
 async function computeInstalled(cfg) {
   detect.clearCache(); // fresh scan — versions change after installs
   const stt = state.load();
@@ -622,7 +628,7 @@ async function computeInstalled(cfg) {
     if (r.type === 'installer') {
       let v = null;
       try {
-        v = await detect.installedVersion(...core.lookupNames(r));
+        v = await installedVersionOf(r);
       } catch {}
       let date = rec.installedAt || null;
       if (!date && v) try { date = await detect.installedDate(...core.lookupNames(r)); } catch {}
@@ -665,7 +671,7 @@ ipcMain.handle('installed:record-completion', async (_e, { appKey, fromVersion, 
   const r = readConfig().repos.find((x) => `${x.owner}/${x.repo}#${x.type}` === appKey);
   if (!r || r.type !== 'installer') throw new Error('installer app not found');
   detect.clearCache();
-  const version = await detect.installedVersion(...core.lookupNames(r));
+  const version = await installedVersionOf(r);
   if (!version || version === fromVersion) throw new Error('installer completion not detected');
   const stt = state.load();
   const installedAt = new Date().toISOString();
@@ -718,6 +724,8 @@ async function launchApp(appKey) {
   const r = cfg.repos.find((x) => `${x.owner}/${x.repo}#${x.type}` === appKey);
   if (!r) throw new Error('app not found');
   let target = null;
+  const prog = program.specFor(r);
+  if (prog) throw new Error(`${prog.name} runs in a terminal: open one and type ${prog.command}`);
 
   const portDir = r.type === 'portable' ? portableDir(cfg, r) : null;
   if (portDir && dirHasFiles(portDir)) {
@@ -2110,6 +2118,9 @@ function whoUsesFolder(folder) {
   return inuse.namesUsing(folder, { helperPath: installerHelperPath(), runHelper: elevate.runHelper });
 }
 
+// Whether a downloaded .exe has a valid publisher signature, asked of the same helper.
+const isSigned = (file) => elevate.isSigned(file, { helperPath: installerHelperPath(), stageBase: path.join(paths.dataDir(), 'staging') });
+
 function installerHelperPath() {
   if (process.platform !== 'win32') return null;
   const file = app.isPackaged
@@ -2180,7 +2191,7 @@ ipcMain.handle('update', async (e, body = {}) => {
     // here, see adminRun), an installer that needs administrator rights is set aside instead of opening
     // its own window, and the window asks for them all at the end with 'update:admin'.
     const setAside = config.adminPromptOnce && !body.dryRun && adminRun() ? setAsideForAdmin : undefined;
-    const out = await runner.run(config, { only: body.only, force: !!body.force, dryRun: !!body.dryRun, autoClose: !!body.autoClose, forceClose: !!body.autoClose && !!config.forceClose, onProgress, openFile, setAside, inUse: whoUsesFolder });
+    const out = await runner.run(config, { only: body.only, force: !!body.force, dryRun: !!body.dryRun, autoClose: !!body.autoClose, forceClose: !!body.autoClose && !!config.forceClose, onProgress, openFile, setAside, inUse: whoUsesFolder, isSigned });
     if (IS_WIN && !body.dryRun) listCache.forget((out.results || []).filter((r) => r.status !== 'failed').map((r) => r.id));
     return out;
   } finally {

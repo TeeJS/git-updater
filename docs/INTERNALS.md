@@ -255,6 +255,15 @@ unless a terminal or a program it knows started it). Rows in the `.NET` and
 offered on macOS or Linux. A `CATALOG` row with no shortcut is not in the picker, but is still
 found by name from the Add box.
 
+Two apps are neither a setup nor a folder: `src/program.js` lists the command-line programs whose
+*Installer* form is one file put in a fixed folder (Antigravity CLI, Agent Room). A row matches by
+source, so one added long ago follows the list. The download needs a verified checksum; on Windows the
+helper's read-only `--verify` is asked about its signature (no helper, as in the CLI: the checksum
+alone decides); it must start and state its version before the copy in use is renamed aside; a failure
+puts that copy back. The installed version is always asked of the program, never read from
+`state.json`, because both can be updated by something else. The running-app check is skipped: a
+running program's file can be renamed on all three systems. `Portable` for the same source is untouched.
+
 The list also keeps one known app from being read as another. An entry is matched to the
 installed-app inventory loosely ("Brave" is `brave-browser`), so the entry `claude-code`
 matched the installed desktop app "Claude" and showed its 6.x as the installed version of a

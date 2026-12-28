@@ -355,6 +355,7 @@ function appHandlers({ config, helperThere = true }) {
     path,
     paths: { dataDir: () => 'C:\\data' },
     whoUsesFolder: async () => [],
+    isSigned: async () => null,
     adminRun: () => (helperThere ? { helperPath: 'C:\\app\\resources\\helper\\git-updater-helper.exe' } : null),
     runner: {
       run: async (_config, opts) => {
