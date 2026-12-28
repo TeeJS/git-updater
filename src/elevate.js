@@ -161,7 +161,7 @@ const TIMEOUT_SECS = 600; // per installer: the same ten minutes a normal silent
 
 // Run everything that was set aside. `entries` are what the runner made:
 //   { key, item, keepDir, succeed(), ownWindow(), fail(reason) }
-//     succeed()    record the install and return the app's result
+//     succeed(code)  check that it is really installed, record it and return the app's result
 //     ownWindow()  open the installer in its own window (today's route) and return that result
 //     fail(reason) return a failed result
 //     whyFailed(code)  optional: for an installer exit code of its own, a better reason or null
@@ -234,7 +234,7 @@ async function finish(entries, opts = {}) {
       log(`  ${e.key}: ${code === null ? 'not reached' : `exit ${code}`}`);
       if (helper.succeeded(code)) {
         try {
-          out.set(e.key, e.succeed());
+          out.set(e.key, await e.succeed(code));
         } catch (err) {
           out.set(e.key, e.fail(err.message));
         }
@@ -470,18 +470,18 @@ async function finishLinux(entries, opts) {
       }
       return out;
     }
-    entries.forEach((e, i) => {
+    for (const [i, e] of entries.entries()) {
       const r = results[i];
       log(`  ${e.key}: ${!r ? 'not reached' : r.kind === 'exit' ? `apt-get exit ${r.code}` : r.kind}`);
       if (!r) out.set(e.key, e.fail('the administrator run stopped before this installer — Retry'));
       else if (r.kind === 'exit' && r.code === 0) {
         try {
-          out.set(e.key, e.succeed());
+          out.set(e.key, await e.succeed(r.code));
         } catch (err) {
           out.set(e.key, e.fail(err.message));
         }
       } else out.set(e.key, e.fail(linuxReason(r)));
-    });
+    }
     return out;
   } catch (err) {
     for (const e of entries) if (!out.has(e.key)) ownWindow(e, `the administrator run could not be prepared (${err.message})`);
@@ -690,18 +690,18 @@ async function finishMac(entries, opts) {
       }
       return out;
     }
-    entries.forEach((e, i) => {
+    for (const [i, e] of entries.entries()) {
       const r = results[i];
       log(`  ${e.key}: ${!r ? 'not reached' : r.kind === 'exit' ? `installer exit ${r.code}` : r.kind}`);
       if (!r) out.set(e.key, e.fail('the administrator run stopped before this installer — Retry'));
       else if (r.kind === 'exit' && r.code === 0) {
         try {
-          out.set(e.key, e.succeed());
+          out.set(e.key, await e.succeed(r.code));
         } catch (err) {
           out.set(e.key, e.fail(err.message));
         }
       } else out.set(e.key, e.fail(macReason(r)));
-    });
+    }
     return out;
   } catch (err) {
     for (const e of entries) if (!out.has(e.key)) ownWindow(e, `the administrator run could not be prepared (${err.message})`);

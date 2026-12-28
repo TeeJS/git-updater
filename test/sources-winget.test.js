@@ -198,11 +198,13 @@ Installers:
 - Architecture: x64
   InstallerType: burn
   InstallerUrl: https://vendor.example/bundle.exe
+  ElevationRequirement: elevationRequired
   InstallerSwitches:
     SilentWithProgress: -quiet -norestart
 - Architecture: x64
   InstallerType: burn
   InstallerUrl: https://vendor.example/bundle-no-flags.exe
+  ElevationRequirement: elevatesSelf
 - Architecture: x64
   InstallerType: burn
   InstallerUrl: https://vendor.example/bundle-custom-only.exe
@@ -255,6 +257,7 @@ Installers:
     (await winget.getLatestRelease(packageSource(row.id), ctx)).assets;
   assert.equal(burn.kind, 'exe');
   assert.deepEqual(burn.installArgs, ['-quiet', '-norestart'], 'declared switches win');
+  assert.deepEqual([burn.needsAdmin, bareBurn.needsAdmin, customBurn.needsAdmin], [true, undefined, undefined], 'only one that must be started as administrator; one that asks by itself is left to do so');
   // Microsoft.VCRedist.2015+ is exactly this: a Burn bundle with no InstallerSwitches at all.
   assert.equal(bareBurn.unsupported, undefined);
   assert.deepEqual(bareBurn.installArgs, ['/quiet', '/norestart'], 'the standard Burn switches WinGet itself uses');

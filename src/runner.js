@@ -292,6 +292,27 @@ async function closeForUpdate(repo, key, opts, before) {
   return { stillRunning: false };
 }
 
+// After an installer that reported success: does this machine still show the version it had
+// before? Some quit without installing anything and still report success (foobar2000 started
+// without administrator rights), and the row then said "updated" every time. An installer may
+// also finish in the background after its first process ends, so an unchanged version is read
+// again for a while before it is believed. -> the version still shown, or null when it changed
+// or there is nothing to compare: no version shown before, or none now.
+const RECHECK_WAITS = [1000, 2000, 3000, 4000, 5000];
+async function stillAt(before, repo, waits = RECHECK_WAITS) {
+  if (!before) return null;
+  for (let i = 0; ; i++) {
+    let now = null;
+    detect.clearCache();
+    try {
+      now = await detect.installedVersion(...core.lookupNames(repo));
+    } catch {}
+    if (!now || core.cmpVersion(now, before) !== 0) return null;
+    if (i >= waits.length) return now;
+    await new Promise((resolve) => setTimeout(resolve, waits[i]));
+  }
+}
+
 async function handleRepo(repo, id, st, opts) {
   const key = appKey(repo);
   const emit = (phase, pct) => opts.onProgress && opts.onProgress(key, phase, pct);
@@ -323,6 +344,7 @@ async function handleRepo(repo, id, st, opts) {
   // Compare against the ACTUAL installed version, not just our update history:
   // installer -> uninstall-registry DisplayVersion; portable -> our install manifest.
   let installed = null;
+  let shownBefore = null; // an installer app's version exactly as the machine shows it
   let externallyInstalled = false; // portable app found in the OS inventory, not one we manage
   if (prog) {
     // Only the program knows. Nothing there means not installed, whatever was recorded before.
@@ -330,7 +352,7 @@ async function handleRepo(repo, id, st, opts) {
     if (!installed) prev = {};
   } else if (repo.type === 'installer') {
     try {
-      installed = await detect.installedVersion(...core.lookupNames(repo));
+      installed = shownBefore = await detect.installedVersion(...core.lookupNames(repo));
     } catch {}
     // Scheme mismatch (e.g. Brave: registry 152.1.94.117 vs tag 1.94.117): the install
     // looks "newer" than any release, so updates would never be detected. Align the
@@ -655,8 +677,14 @@ async function handleRepo(repo, id, st, opts) {
       // Silent switches the listing declares are an argv array, used only when the user
       // has not pinned their own. Never a shell string.
       const spec = { ...repo.install, kind, ...(declaredArgs ? { args: declaredArgs } : {}), rawArgs, switchless };
+      let ran = null;
       try {
-        install.installInstaller(file, spec);
+        // Listed as needing administrator rights: do not start it without them, it may quit
+        // and report success. The catch below takes it to the administrator prompt. A
+        // scheduled run has no prompt, but may itself be running as administrator, so there
+        // it is started, and the version check afterwards tells whether it worked.
+        if (isWin && asset.needsAdmin && !opts.unattended) throw Object.assign(new Error('needs administrator rights'), { elevation: true });
+        ran = install.installInstaller(file, spec);
       } catch (e) {
         // Silent installs can't show a UAC prompt, so unelevated they fail — MSI with
         // exit 1603, EXE installers with an elevation spawn error. Fall back to the
@@ -677,7 +705,7 @@ async function handleRepo(repo, id, st, opts) {
               name: core.appName(repo), // the Mac's password box names the apps it is for
               ...kept,
               // The saved state is read again at that moment: other apps have been updated since.
-              succeed: () => recordInstalled(state.load(opts.statePath)),
+              succeed: async (code) => (await notInstalled(code)) || recordInstalled(state.load(opts.statePath)),
               ownWindow: () => {
                 if (!openOwnWindow(kept.file)) throw new Error('needs administrator rights');
                 return interactiveResult;
@@ -697,6 +725,8 @@ async function handleRepo(repo, id, st, opts) {
         }
         throw e;
       }
+      const failed = await notInstalled(ran && ran.status);
+      if (failed) return failed;
     } else {
       // Re-check immediately before the swap, not just before the download. The download
       // takes seconds to minutes, and the user may well have launched the app during it.
@@ -748,6 +778,22 @@ async function handleRepo(repo, id, st, opts) {
     }
 
     return recordInstalled(st);
+
+    // The installer reported success (`code` is its exit code): the failed result to give when
+    // the machine still shows the old version, else null. Nothing is recorded then, so the
+    // row keeps the version that is really there. Not asked for a reinstall of the same
+    // version, nor when Windows finishes the install at the next restart (3010).
+    async function notInstalled(code) {
+      if (!isNew || (isWin && code === 3010)) return null;
+      const still = await stillAt(shownBefore, repo, opts.recheckWaits);
+      if (!still) return null;
+      const name = core.appName(repo);
+      const reason = opts.unattended && asset.needsAdmin
+        ? `needs you: ${name}'s installer needs administrator permission, so nothing was installed. Update it from the window.`
+        : `the installer finished, but ${name} is still ${core.normTag(still)} — wait a moment, then Check`;
+      log(`FAIL ${key}: the installer reported success, but the installed version is still ${still}`);
+      return { ...base, status: 'failed', reason };
+    }
 
     // The app is installed: write it into the saved state and build its result. Called at
     // the end of a normal run, or later by the administrator run for an installer that was
