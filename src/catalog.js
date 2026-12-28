@@ -237,11 +237,27 @@ function matchInstalled(installed, trackedRepos, platform) {
 //
 // Pass 2 is for Windows and macOS only (a Linux inventory is package identifiers, matched
 // exactly in pass 1), and it leaves out runtimes that install side by side in several
-// versions (Java, .NET, VC++) and any row marked `scan: false`.
+// versions (Java, .NET, VC++) and any row marked `scan: false`: their plain names do not say
+// which version they are. The .NET runtimes and SDKs are the exception (pass 3), because
+// Windows puts the full version in their names.
 // ---------------------------------------------------------------------------
 
 const SCAN_SKIP_CATEGORIES = new Set(['Java', '.NET', 'VC++ Redistributables']);
 const SCAN_NOISE = new Set(['bit', 'x64', 'x86', 'arm64', 'amd64', 'release', 'version', 'stable', 'user']);
+
+// The .NET runtime or SDK an installed name stands for -> { line, version, arch }, or null:
+//   "Microsoft Windows Desktop Runtime - 10.0.16 (x64)"       Microsoft Windows Desktop Runtime 10
+//   "Microsoft ASP.NET Core 9.0.23 - Shared Framework (x64)"  Microsoft ASP.NET Core 9
+//   "Microsoft .NET SDK 10.0.303 (x64)"                       Microsoft .NET SDK 10
+// `line` is what the row's `detect` name says. The version is read here because Windows records a
+// different number beside the name: 88.4.63224 for a runtime's hidden part, 10.3.326.37803 for an
+// SDK. A Targeting Pack is for building programs and is neither.
+const DOTNET = /^Microsoft (Windows Desktop Runtime|ASP\.NET Core(?: Runtime)?|\.NET SDK) (?:- )?((\d+)\.\d+\.\d+(?:-[\w.]+)?)(?! Targeting)\b/i;
+function dotnetInstall(displayName) {
+  const m = DOTNET.exec(String(displayName || ''));
+  if (!m) return null;
+  return { line: `Microsoft ${m[1]} ${m[3]}`, version: m[2], arch: (/\((x64|x86|arm64)\)\s*$/i.exec(displayName) || [])[1] || '' };
+}
 
 // "Mozilla Firefox (x64 en-US)" -> "mozillafirefox"; "PuTTY release 0.85 (64-bit)" -> "putty";
 // "zoom.us.app" -> "zoomus"; "1Password" -> "1password" (a number inside a word is the name).
@@ -297,6 +313,17 @@ function scanInstalled(installed, platform) {
       if (!app.listed || app.scan === false || SCAN_SKIP_CATEGORIES.has(app.category) || found.has(app.id) || !offered(app)) continue;
       const hit = [app.name, ...app.aliases].map((n) => (byKey.get(squash(n)) || []).find((e) => !isNot(app, e.DisplayName))).find(Boolean);
       if (hit) put(app, hit);
+    }
+  }
+
+  // 3. .NET runtimes and SDKs, each version line on its own. A 32-bit one is not what the row
+  // installs, so it does not count.
+  if (plat === 'win32') {
+    const byLine = new Map(builtinApps().filter((a) => a.listed && a.category === '.NET' && a.detect && a.detect.win32 && offered(a)).map((a) => [squash(a.detect.win32), a]));
+    for (const e of rows) {
+      const net = dotnetInstall(e.DisplayName);
+      const app = net && net.arch.toLowerCase() !== 'x86' && byLine.get(squash(net.line));
+      if (app) put(app, { DisplayName: e.DisplayName, DisplayVersion: net.version });
     }
   }
   const order = new Map(builtinApps().map((a, i) => [a.id, i]));
@@ -617,4 +644,4 @@ function preferredSource(app, platform, preference) {
   return list[0] || null;
 }
 
-module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, opensOwnWindow, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };
+module.exports = { CATALOG, SHORTCUTS, matchInstalled, scanInstalled, installedKey, dotnetInstall, ownedByAnother, onPlatform, findInstalled, lookup, sourcesFor, known, popular, apps, builtinApps, findBuiltin, setFavorites, favoritePins, favoriteNote, appById, detectFor, isPackageName, opensOwnWindow, preferredSource, orderedSources, isWindowsOnly, WINDOWS_ONLY };
