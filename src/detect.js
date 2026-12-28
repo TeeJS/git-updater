@@ -112,7 +112,8 @@ function matchesAsWritten(name, needle, plat) {
 // "Claude Code URL Handler" is not Claude Code, "Microsoft Edge Update" is not Edge, and
 // git-updater is not Git. When the longer of two loosely matching names carries one of these
 // beyond what the shorter one says, they are two different things.
-const COMPANION = new Set(['handler', 'helper', 'uninstaller', 'uninstall', 'updater', 'update']);
+// A .NET "Targeting Pack" is for building programs; it does not mean the runtime is there.
+const COMPANION = new Set(['handler', 'helper', 'uninstaller', 'uninstall', 'updater', 'update', 'targeting']);
 
 function companionOnly(name, needle) {
   const a = tokens(name);
@@ -133,6 +134,13 @@ function sameApp(name, needle, plat) {
   return !companionOnly(name, needle) && !catalog.ownedByAnother(name, needle);
 }
 
+// Windows lists a .NET runtime twice: its installer ("Microsoft Windows Desktop Runtime 11.0.1
+// (x64)", 11.0.1.50000) and a hidden part of the same name whose version is an internal number,
+// 88.4.63224. The highest version wins below, so the internal one would show as installed and no
+// update would ever be offered. The real version is in the name, so it is read from there.
+const DOTNET_RUNTIME = /^Microsoft (?:Windows Desktop Runtime|ASP\.NET Core(?: Runtime)?) (?:- )?(\d+\.\d+\.\d+(?:-[\w.]+)?)/i;
+const listedVersion = (e) => (DOTNET_RUNTIME.exec(e.name) || [])[1] || e.version;
+
 let cache = null; // cleared after installs so fresh versions show
 function clearCache() {
   cache = null;
@@ -148,6 +156,7 @@ async function allInstalled() {
   const rows = await platform.installedApps();
   cache = rows
     .filter((e) => e && e.name && e.version)
+    .map((e) => ({ ...e, version: listedVersion(e) }))
     .map((e) => ({ ...e, DisplayName: e.name, DisplayVersion: e.version }));
   return cache;
 }

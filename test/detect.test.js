@@ -278,3 +278,50 @@ test('lookupNames: no alias for an entry that says what to look for, or one from
   assert.deepEqual(core.lookupNames({ owner: 'microsoft', repo: 'vscode', detect: 'Microsoft Visual Studio Code' }), ['Microsoft Visual Studio Code', null]);
   assert.deepEqual(core.lookupNames({ owner: 'source.winget', repo: 'obsidian.obsidian', source: 'winget', name: 'Obsidian' }), ['Obsidian', null]);
 });
+
+// Names and versions as Windows lists them: each installer has a hidden part beside it whose
+// version is an internal number (88.4.63224 for 11.0.1).
+test('a .NET runtime is found under the name Windows gives it, at its real version', async (t) => {
+  const platform = require('../src/platform');
+  const detect = require('../src/detect');
+  const core = require('../src/core');
+  const catalog = require('../src/catalog');
+  const real = platform.installedApps;
+  t.after(() => { platform.installedApps = real; detect.clearCache(); });
+  const versionOf = async (id, rows) => {
+    platform.installedApps = async () => rows.map(([name, version]) => ({ name, version, flavor: 'msi' }));
+    detect.clearCache();
+    // The name the built-in list gives, looked up as the main list does it.
+    const app = catalog.builtinApps().find((a) => a.winget === id);
+    return detect.installedVersion(app.detect.win32);
+  };
+  const all = [
+    ['Microsoft Windows Desktop Runtime - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft Windows Desktop Runtime 11.0.1 (x64)', '11.0.1.50000'],
+    ['Microsoft Windows Desktop Runtime - 10.0.11 (x64)', '80.44.56884'],
+    ['Microsoft Windows Desktop Runtime 10.0.16 (x64)', '10.0.16.50000'],
+    ['Microsoft Windows Desktop Runtime - 8.0.34 (x64)', '64.136.61676'],
+    ['Microsoft Windows Desktop Runtime - 8.0.34 (x64)', '8.0.34.36622'],
+    ['Microsoft ASP.NET Core Runtime - 10.0.11 (x64)', '80.44.56884'],
+    ['Microsoft ASP.NET Core 9.0.23 - Shared Framework (x64)', '9.0.23.26523'],
+    ['Microsoft ASP.NET Core 8.0.34 Targeting Pack (x64)', '8.0.34.26523'],
+    ['Microsoft ASP.NET Core Targeting Pack - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft .NET Runtime - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft .NET SDK 9.0.303 (x64)', '9.3.326.37803'],
+  ];
+  const want = {
+    'Microsoft.DotNet.DesktopRuntime.8': '8.0.34',
+    'Microsoft.DotNet.DesktopRuntime.9': null,
+    'Microsoft.DotNet.DesktopRuntime.10': '10.0.16',
+    'Microsoft.DotNet.DesktopRuntime.11': '11.0.1',
+    'Microsoft.DotNet.AspNetCore.8': null, // only its targeting pack is there
+    'Microsoft.DotNet.AspNetCore.9': '9.0.23',
+    'Microsoft.DotNet.AspNetCore.10': '10.0.11',
+    'Microsoft.DotNet.AspNetCore.11': null,
+  };
+  for (const [id, version] of Object.entries(want)) assert.equal(await versionOf(id, all), version, id);
+  // The row in the list (no name saved with it) is looked up by the same name.
+  const row = { owner: 'source.winget', repo: 'microsoft.dotnet.desktopruntime.11', type: 'installer', name: '.NET Desktop Runtime 11', source: { type: 'winget', packageId: 'Microsoft.DotNet.DesktopRuntime.11' } };
+  if (process.platform === 'win32') assert.deepEqual(core.lookupNames(row), ['Microsoft Windows Desktop Runtime 11', null]);
+  assert.equal(catalog.detectFor(row.source, 'win32'), 'Microsoft Windows Desktop Runtime 11');
+});
