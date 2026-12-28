@@ -246,8 +246,11 @@ identity fields) and adds nothing until its review list is confirmed.
 A row may also say `platforms` (where its GitHub repo ships builds), `type` (the only form it is
 added in — Ghostscript is installer-only, because the release's zips are other products) and
 `detect` (the inventory name to look for when the app's own name cannot find it — a packaged
-Windows app is listed under its package identity) and `not` (installed names that look like the app
-and are a different one: MacPaw's "Gemini 2" is not Google Gemini). Rows in the `.NET` and
+Windows app is listed under its package identity, and `packaged` says so: ChatGPT is `OpenAI.Codex`,
+which must not match the Codex command line tool; a saved row without `detect` follows the list) and `not` (installed names that look like the app
+and are a different one: MacPaw's "Gemini 2" is not Google Gemini) and `ownWindow` (its setup refuses silent runs, so its own
+window is opened, and a scheduled run reports "needs you"; NVM for Windows 2.1.0 stops with NVM4116
+unless a terminal or a program it knows started it). Rows in the `.NET` and
 `VC++ Redistributables` categories are Windows runtimes: the picker shows them under "Windows only" and they are not
 offered on macOS or Linux. A `CATALOG` row with no shortcut is not in the picker, but is still
 found by name from the Add box.
@@ -916,16 +919,19 @@ and stacks the header under 680 px (container queries), so the name column is ne
 
 Settings is its own screen, not a collapsed box under the list: a **Settings** button at the top
 right of the list's header opens it, and **Back** or **Esc** returns (Esc is ignored while a
-dropdown has focus, where it closes the dropdown). It is one scrolling page grouped under
-headings: Apps and display, Updating, Schedule, Background, GitHub, Advanced. Both screens stay mounted and
+dropdown has focus, where it closes the dropdown). It is split into tabs, one section on screen at
+a time: Apps and display, Updating, Schedule, Background, GitHub, Advanced. The tabs sit in the bar
+that stays at the top; `showSettingsTab()` switches them, Left/Right/Home/End move along them, and
+the last one used is still open when you come back (it is not saved between launches). Both screens stay mounted and
 `showScreen()` (a small pure-ish block in `ui/index.html`) just toggles `hidden`, so the search,
 filters, selection and scroll position of the list are exactly as you left them. The single
 status line (`#msg`: "Saved.", errors) is moved into whichever screen is showing, so a change made
 in Settings reports its result there. Opening Settings fetches the GitHub quota once per visit.
-Adding a portable app with no portable folder set opens Settings and focuses that field.
+Adding a portable app with no portable folder set opens Settings on the Apps and display tab and
+focuses that field.
 `test/ui-settings.test.js` guards which controls live on which screen, that every id the script
 looks up exists, and runs `showScreen()` against a fake page. New settings (the background and
-schedule groups planned in `PROJECT-background-mode.md`) are added as more groups in this screen.
+schedule groups planned in `PROJECT-background-mode.md`) go in one of these tabs.
 
 ### The header buttons
 
@@ -974,8 +980,14 @@ Filtering only changes what is displayed. While a search or filter is active, **
 ("Check shown", "Update shown"); **Update selected** skips selected rows that are hidden. During a
 check or update the rows on screen are held (`holdVisible()`), even if their status stops
 matching, and the filter re-applies when the run ends, the same way sorting holds still.
-Check on open still checks every app. The toolbar's "N updates available" label is a button that
-applies the "Update or install available" status filter, which is what it counts.
+Check on open still checks every app.
+
+**Update all skips apps that are not installed** unless `config.updateAllInstalls` is on (Settings ->
+Updating -> "Also install apps that are not installed yet", **off by default**); the end-of-run
+message says how many were skipped. **Install** on a row and **Update selected** ignore the setting:
+there the app was picked by hand. The toolbar's "N updates available" label counts the apps Update all
+would act on, and clicking it applies the matching status filter: "Update available", or "Update or
+install available" with the setting on (`countedStatus()`).
 
 `config.rememberFilters` (a Settings checkbox, **off by default**) saves the Type and Status
 choices (`filterType`, `filterStatus`) when they change and restores them once at launch, behind
