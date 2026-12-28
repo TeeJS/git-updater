@@ -150,12 +150,14 @@ test('Scan this PC finds each installed .NET version, and nothing that only look
     // None of these is a runtime or an SDK.
     ['Microsoft ASP.NET Core 8.0.34 Targeting Pack (x64)', '8.0.34.26523'],
     ['Microsoft ASP.NET Core Targeting Pack - 11.0.1 (x64)', '88.4.63224'],
+    ['Microsoft ASP.NET Core 11.0.0-rc.1.24452.1 Targeting Pack (x64)', '11.0.0.24452'],
     ['Microsoft .NET Toolset 11.0.101 (x64)', '44.4.63224'],
     ['Microsoft .NET Runtime - 11.0.1 (x64)', '88.4.63224'],
     ['Microsoft.NET.Sdk.iOS.Manifest-9.0.100 (x64)', '18.0.9617'],
     // Not in the list, and a 32-bit one, which the row would not update.
     ['Microsoft Windows Desktop Runtime - 6.0.36 (x64)', '48.144.23186'],
     ['Microsoft Windows Desktop Runtime - 9.0.23 (x86)', '72.92.52810'],
+    ['Microsoft .NET SDK 9.0.321 (x86) from Visual Studio', '9.3.2126.52810'],
   ].map(row);
   const found = Object.fromEntries(C.scanInstalled(pc, 'win32').map((h) => [h.name, h.version]));
   assert.deepEqual(found, {
