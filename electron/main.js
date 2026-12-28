@@ -169,6 +169,10 @@ const WINDOW_STATE_PATH = path.join(DATA_DIR, windowstate.FILE_NAME);
 
 let win;
 let pendingCheck = false; // "Check now" from the tray arrived before the window finished loading
+// Windows delivers a second start while `new BrowserWindow` is still running, when `win` is not set
+// yet. Opening another window then left two on screen, so the request waits for the one being made.
+let creating = false;
+let askedWhileCreating = false;
 // opts.minimized: a login start with no tray icon opens minimized to the taskbar, so it is visible.
 function createWindow(opts = {}) {
   // First run: tall enough for the whole UI without scrolling, capped at the screen's work area.
@@ -179,7 +183,7 @@ function createWindow(opts = {}) {
     width: Math.min(920, wa.width), // wide enough for the Type column to show next to Auto-update (it hides below ~890)
     height: Math.min(1000, wa.height),
   };
-  win = new BrowserWindow({
+  const options = {
     ...bounds,
     ...min,
     backgroundColor: '#0d1117',
@@ -192,16 +196,21 @@ function createWindow(opts = {}) {
       contextIsolation: true, // renderer can't reach Node — only the narrow `window.api`
       nodeIntegration: false,
     },
-  });
+  };
+  creating = true;
+  try { win = new BrowserWindow(options); } finally { creating = false; }
+  const asked = askedWhileCreating; // the user clicked meanwhile: the window opens on screen
+  askedWhileCreating = false;
+  const minimized = opts.minimized && !asked;
   // Before the close handler below, so the state is written while the window is still on screen:
   // hiding to the tray is a close too, and so is the close that Quit in the tray menu causes.
   windowstate.track(win, { file: WINDOW_STATE_PATH, asked: bounds, log });
   // maximize() also shows the window, so a minimized login start waits until it is about to be shown anyway.
   if (saved && saved.maximized) {
-    if (opts.minimized) win.once('ready-to-show', () => win.maximize());
+    if (minimized) win.once('ready-to-show', () => win.maximize());
     else win.maximize();
   }
-  if (opts.minimized) win.once('ready-to-show', () => { win.showInactive(); win.minimize(); });
+  if (minimized) win.once('ready-to-show', () => { win.showInactive(); win.minimize(); });
   // With "keep running" on, closing the window hides it to the tray instead of quitting; Quit in the
   // tray menu, Cmd+Q and a system shutdown are really quitting and are never intercepted.
   win.on('close', (e) => {
@@ -218,10 +227,12 @@ function createWindow(opts = {}) {
     if (pendingCheck) { pendingCheck = false; win.webContents.send('tray:check'); }
   });
   win.loadFile(path.join(__dirname, '..', 'ui', 'index.html'));
+  if (asked) showWindow();
 }
 
 // Bring the window back (creating it if there is none), from the tray or a second launch.
 function showWindow() {
+  if (creating) { askedWhileCreating = true; return; }
   if (!win || win.isDestroyed()) { createWindow(); return; }
   if (win.isMinimized()) win.restore();
   win.show();
@@ -230,10 +241,19 @@ function showWindow() {
 
 // The tray's "Check now": show the window and run the same check as "Check all".
 function requestCheck() {
+  if (creating) { pendingCheck = true; askedWhileCreating = true; return; }
   if (!win || win.isDestroyed()) { pendingCheck = true; createWindow(); return; }
   showWindow();
   if (win.webContents.isLoading()) pendingCheck = true;
   else win.webContents.send('tray:check');
+}
+
+// The window this start opens. If a second start or a clicked notification has opened it already,
+// that window is used as it is.
+function openAtStart({ minimized = false, check = false } = {}) {
+  if (win && !win.isDestroyed()) { if (check) requestCheck(); return; }
+  if (check) pendingCheck = true;
+  createWindow({ minimized });
 }
 
 // --- "Save memory while the window is closed" (Windows, src/trayagent.js) ------
@@ -2449,10 +2469,7 @@ function toastActivatorClsid() {
       log('started by the tray program for a scheduled run');
       whileWorking(async () => { await waitForNetwork(); await scheduler.tick(); });
     } else if (mode === 'hidden') log('started at login: hidden in the tray');
-    else {
-      if (process.argv.includes(trayagent.TRAY_CHECK_ARG)) pendingCheck = true;
-      createWindow({ minimized: mode === 'minimized' });
-    }
+    else openAtStart({ minimized: mode === 'minimized', check: process.argv.includes(trayagent.TRAY_CHECK_ARG) });
     // What "When it starts at sign-in" asks for. Not after a quiet restart: that one is this
     // same sign-in run's own self-update coming back, or a scheduled one, and must not start again.
     if (signedIn && !quietRestart) signInRun();
