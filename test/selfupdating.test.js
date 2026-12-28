@@ -337,8 +337,9 @@ test('window: a scheduled check\'s "self" result fills the row as "self", not as
 test('window: the ⋯ menu carries the "Updates itself" tick on installed rows, and Update all is not changed', () => {
   assert.match(html, /item\(`\$\{on \? '☑' : '☐'\} Updates itself`/);
   assert.match(html, /if \(next === found\) delete r\.updatesItself; else r\.updatesItself = next;/);
-  // Update all still sends every row to the engine; the engine is what leaves these alone.
-  assert.match(html, /\$\('updateAll'\)\.onclick = \(\) => runBatch\(targetKeys\(\)/);
+  // Update all still sends these rows to the engine; the engine is what leaves them alone.
+  const updateAll = html.slice(html.indexOf('function updateAll()'), html.indexOf('// --- end of the Update all block ---'));
+  assert.ok(updateAll.includes('runBatch(') && !/self/i.test(updateAll.replace(/yourself/g, '')));
   assert.match(html, /left alone because \$\{leftAlone === 1 \? 'it updates itself' : 'they update themselves'\}/);
 });
 

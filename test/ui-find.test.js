@@ -55,7 +55,7 @@ test('status filter: each choice picks exactly the rows it names', () => {
   assert.deepEqual(pick('all'), Object.keys(rows).sort());
   assert.deepEqual(pick('unchecked'), ['notInstalled', 'unchecked']);
   assert.deepEqual(pick('uptodate'), ['current', 'installed', 'updated']);
-  assert.deepEqual(pick('available'), ['installable', 'update'], 'what the toolbar counts');
+  assert.deepEqual(pick('available'), ['installable', 'update']);
   assert.deepEqual(pick('update'), ['update']);
   assert.deepEqual(pick('installable'), ['installable']);
   assert.deepEqual(pick('failed'), ['failed']);
@@ -119,7 +119,7 @@ test('every status choice other than All really filters something (none silently
 
 test('the toolbar buttons act on the rows on screen while filtering', () => {
   assert.match(html, /\$\('checkAll'\)\.onclick = \(\) => \{[^}]*checkApps\(targetKeys\(\)\)/);
-  assert.match(html, /\$\('updateAll'\)\.onclick = \(\) => runBatch\(targetKeys\(\)/);
+  assert.match(html, /async function updateAll\(\) \{\s*const all = targetKeys\(\);/);
   assert.match(html, /\$\('updateSel'\)\.onclick = \(\) => runBatch\(selectedTargets\(\)\)/);
   assert.match(html, /const shown = visibleRepos\(sortedRepos\(\)\)/, 'the list is rendered from the filtered rows');
 });

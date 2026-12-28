@@ -323,12 +323,17 @@
   .settings-btn { font-size: .85rem; color: var(--muted); }
   .settings-btn:hover:not(:disabled) { color: var(--text); }
   .back-btn { color: var(--muted); }
-  /* Settings is a long page: Back, the title and the status line ("Saved.", or why something was
-     refused) stay at the top of the window however far it is scrolled. The negative margins let
+  /* Back, the title, the status line ("Saved.", or why something was refused) and the tabs stay
+     at the top of the window however far a tab is scrolled. The negative margins let
      the bar cover the page's own padding, so nothing shows through above or beside it. */
-  #settingsScreen > .topbar { position: sticky; top: 0; z-index: 5; flex-wrap: nowrap; margin: -1rem -1.25rem .8rem; padding: .7rem 1.25rem .6rem;
+  #settingsScreen > .topbar { position: sticky; top: 0; z-index: 5; margin: -1rem -1.25rem .8rem; padding: .7rem 1.25rem 0;
                               background: var(--bg); border-bottom: 1px solid var(--border); }
-  #settingsScreen .msg-slot { flex: 1; min-width: 0; }
+  #settingsScreen .msg-slot { flex: 1 1 0; min-width: 0; }
+  /* One tab per section, on a line of their own under the title. */
+  .settings-tabs { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: .15rem; }
+  .settings-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; color: var(--muted); padding: .4rem .7rem .5rem; }
+  .settings-tabs button:hover:not(:disabled) { color: var(--text); }
+  .settings-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
   #settingsScreen .msg-slot #msg { min-height: 0; margin: 0; overflow-wrap: anywhere; }
   .screen-title { font-size: 1.15rem; }
   .settings-group { margin-bottom: .9rem; }
@@ -512,9 +517,17 @@
       <button type="button" id="settingsBack" class="ghost back-btn" title="Back to the list (Esc)">&larr; Back</button>
       <h1 class="screen-title">Settings</h1>
       <div class="msg-slot"></div>
+      <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" id="tab-apps" aria-controls="panel-apps" aria-selected="true">Apps and display</button>
+        <button type="button" role="tab" id="tab-updating" aria-controls="panel-updating" aria-selected="false" tabindex="-1">Updating</button>
+        <button type="button" role="tab" id="tab-schedule" aria-controls="panel-schedule" aria-selected="false" tabindex="-1">Schedule</button>
+        <button type="button" role="tab" id="tab-background" aria-controls="panel-background" aria-selected="false" tabindex="-1">Background</button>
+        <button type="button" role="tab" id="tab-github" aria-controls="panel-github" aria-selected="false" tabindex="-1">GitHub</button>
+        <button type="button" role="tab" id="tab-advanced" aria-controls="panel-advanced" aria-selected="false" tabindex="-1">Advanced</button>
+      </div>
     </header>
 
-    <section class="panel settings-group" aria-labelledby="sg-apps">
+    <section class="panel settings-group" role="tabpanel" id="panel-apps" aria-labelledby="sg-apps">
       <h2 class="sec-h" id="sg-apps">Apps and display</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Portable apps folder</span>
@@ -577,7 +590,7 @@
       <p class="hint">Otherwise the Type and Status filters reset to All each launch.</p>
     </section>
 
-    <section class="panel settings-group" aria-labelledby="sg-updating">
+    <section class="panel settings-group" role="tabpanel" id="panel-updating" aria-labelledby="sg-updating" hidden>
       <h2 class="sec-h" id="sg-updating">Updating</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Automatically</span>
@@ -586,6 +599,11 @@
       <p class="hint">Only checks; nothing is installed.</p>
       <div class="row" style="margin-top:.6rem">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Update all</span>
+        <label class="scan-label"><input type="checkbox" id="updateAllInstalls"> Also install apps that are not installed yet</label>
+      </div>
+      <p class="hint">Off, <em>Update all</em> skips them. Each app's own <em>Install</em> button always works.</p>
+      <div class="row" style="margin-top:.6rem">
+        <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Running apps</span>
         <label class="scan-label"><input type="checkbox" id="autoCloseReopen"> Automatically close apps and re-open when complete</label>
       </div>
       <div class="row" id="forceCloseRow" style="margin-top:.35rem">
@@ -636,7 +654,7 @@
       <p class="hint">Otherwise git-updater updates itself to stable releases only.</p>
     </section>
 
-    <section class="panel settings-group" aria-labelledby="sg-schedule">
+    <section class="panel settings-group" role="tabpanel" id="panel-schedule" aria-labelledby="sg-schedule" hidden>
       <h2 class="sec-h" id="sg-schedule">Schedule</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Check</span>
@@ -682,7 +700,7 @@
       <p class="hint">Otherwise a missed time is skipped.</p>
     </section>
 
-    <section class="panel settings-group" aria-labelledby="sg-background">
+    <section class="panel settings-group" role="tabpanel" id="panel-background" aria-labelledby="sg-background" hidden>
       <h2 class="sec-h" id="sg-background">Background</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">At login</span>
@@ -714,7 +732,7 @@
       </div>
     </section>
 
-    <section class="panel settings-group" aria-labelledby="sg-github">
+    <section class="panel settings-group" role="tabpanel" id="panel-github" aria-labelledby="sg-github" hidden>
       <h2 class="sec-h" id="sg-github">GitHub</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">GitHub token</span>
@@ -726,7 +744,7 @@
       <p class="hint" id="tokenHint">Optional: raises GitHub's limit to 5,000 requests an hour. <b>Create token</b> opens GitHub with the form filled in: leave every permission off, or for private repositories add them with <i>Contents: Read-only</i>. Stored encrypted.</p>
     </section>
 
-    <section class="panel settings-group" aria-labelledby="sg-advanced">
+    <section class="panel settings-group" role="tabpanel" id="panel-advanced" aria-labelledby="sg-advanced" hidden>
       <h2 class="sec-h" id="sg-advanced">Advanced</h2>
       <div class="row">
         <span style="color:var(--muted);font-size:.9rem;min-width:8rem">Files</span>
@@ -989,6 +1007,28 @@ function showScreen(name) {
   if (toSettings) { window.scrollTo(0, 0); refreshToken(); $('settingsBack').focus({ preventScroll: true }); }
   else { window.scrollTo(0, mainScrollY); $('openSettings').focus({ preventScroll: true }); }
 }
+// Settings is split into tabs: one section on screen at a time. The tab you were on is still
+// open when you come back to Settings.
+const SETTINGS_TABS = ['apps', 'updating', 'schedule', 'background', 'github', 'advanced'];
+let settingsTab = 'apps';
+function showSettingsTab(name) {
+  settingsTab = name;
+  for (const t of SETTINGS_TABS) {
+    $(`panel-${t}`).hidden = t !== name;
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === name));
+    $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
+  }
+  window.scrollTo(0, 0);
+}
+// Left, Right, Home and End move along the tabs, as in any other tab bar.
+function settingsTabKey(e) {
+  const at = SETTINGS_TABS.indexOf(settingsTab), n = SETTINGS_TABS.length;
+  const to = { ArrowLeft: (at + n - 1) % n, ArrowRight: (at + 1) % n, Home: 0, End: n - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  showSettingsTab(SETTINGS_TABS[to]);
+  $(`tab-${SETTINGS_TABS[to]}`).focus({ preventScroll: true });
+}
 // --- end of the screens block ---
 
 // --- find and filter ------------------------------------------------------------
@@ -1015,7 +1055,7 @@ function matchesStatus(s, choice) {
   switch (choice) {
     case 'unchecked': return s.ph === 'idle' || s.ph == null;
     case 'uptodate': return ['current', 'installed', 'updated'].includes(s.ph);
-    case 'available': return s.ph === 'available'; // what the toolbar's "N updates available" counts
+    case 'available': return s.ph === 'available';
     case 'update': return s.ph === 'available' && !!s.present;
     case 'installable': return s.ph === 'available' && !s.present;
     case 'present': return !!s.present;
@@ -1352,7 +1392,7 @@ function selectedTargets() {
   return [...selected].filter((k) => !filtersActive(filter) || shownKeys.has(k));
 }
 function syncBar() {
-  const avail = config.repos.filter((r) => st[keyOf(r)]?.ph === 'available').length;
+  const avail = config.repos.filter((r) => matchesStatus(st[keyOf(r)], countedStatus())).length;
   $('count').textContent = avail ? `${avail} update${avail > 1 ? 's' : ''} available` : '';
   $('count').hidden = !avail;
   const targets = targetKeys().length;
@@ -2035,6 +2075,7 @@ async function load() {
   $('checkOnOpen').checked = !!config.checkOnOpen;
   $('selfCheckOnOpen').checked = !!config.selfCheckOnOpen;
   $('selfAutoUpdate').checked = !!config.selfAutoUpdate;
+  $('updateAllInstalls').checked = !!config.updateAllInstalls;
   $('autoCloseReopen').checked = !!config.autoCloseReopen;
   $('adminPromptOnce').checked = !!config.adminPromptOnce;
   syncAdminNeeds();
@@ -2148,6 +2189,8 @@ $('clearToken').onclick = async () => {
 // Settings button, Back button and Esc. (The quota is fetched when the screen opens: /rate_limit is free.)
 $('openSettings').onclick = () => showScreen('settings');
 $('settingsBack').onclick = () => showScreen('main');
+SETTINGS_TABS.forEach((t) => { $(`tab-${t}`).onclick = () => showSettingsTab(t); });
+$('settingsTabs').addEventListener('keydown', settingsTabKey);
 document.addEventListener('keydown', (e) => {
   // Esc goes back, except in a dropdown, where it closes the dropdown first.
   if (e.key === 'Escape' && !$('settingsScreen').hidden && !e.defaultPrevented && document.activeElement?.tagName !== 'SELECT') {
@@ -2169,6 +2212,7 @@ function syncForceClose() {
   $('forceClose').disabled = !on;
   $('forceCloseRow').style.opacity = on ? '' : '.55';
 }
+$('updateAllInstalls').onchange = () => { config.updateAllInstalls = $('updateAllInstalls').checked; syncBar(); saveConfig().then(() => msg('Saved.', 'ok')); };
 $('autoCloseReopen').onchange = () => { config.autoCloseReopen = $('autoCloseReopen').checked; syncForceClose(); saveConfig().then(() => msg('Saved.', 'ok')); };
 $('forceClose').onchange = () => { config.forceClose = $('forceClose').checked; saveConfig().then(() => msg('Saved.', 'ok')); };
 $('adminPromptOnce').onchange = () => { config.adminPromptOnce = $('adminPromptOnce').checked; saveConfig().then(() => msg('Saved.', 'ok')); syncAdminNeeds(); };
@@ -2348,7 +2392,7 @@ async function saveEdit() {
   const r = config.repos.find((x) => keyOf(x) === editingKey);
   if (!r) return cancelEdit();
   const type = selectedType();
-  if (type === 'portable' && !$('portableRoot').value.trim() && !(r.install && r.install.dir)) { showScreen('settings'); $('portableRoot').focus(); return msg('Set the portable apps folder first.', 'bad'); }
+  if (type === 'portable' && !$('portableRoot').value.trim() && !(r.install && r.install.dir)) { showScreen('settings'); showSettingsTab('apps'); $('portableRoot').focus(); return msg('Set the portable apps folder first.', 'bad'); }
   let retarget = null;
   if (!r.source) {
     const parsed = parseRepo($('newRepo').value);
@@ -2393,7 +2437,7 @@ async function saveEdit() {
 const typeLabel = (t) => (t === 'portable' ? 'Portable' : 'Installer');
 
 async function addCandidate(c, type, info, prerelease) {
-  if (type === 'portable' && !$('portableRoot').value.trim()) { showScreen('settings'); $('portableRoot').focus(); msg('Set the portable apps folder first.', 'bad'); return false; }
+  if (type === 'portable' && !$('portableRoot').value.trim()) { showScreen('settings'); showSettingsTab('apps'); $('portableRoot').focus(); msg('Set the portable apps folder first.', 'bad'); return false; }
   try {
     const res = await window.api.addSources([{ source: c.source, name: c.name, type, prerelease }]);
     if (!res.added) {
@@ -2583,7 +2627,7 @@ async function checkApps(keys) {
   finally { busy = false; renderRepos(); }
 }
 
-async function runBatch(keys, force, autoClose = false) {
+async function runBatch(keys, force, autoClose = false, notInstalled = 0) {
   if (busy || !keys.length) return;
   holdVisible(); // before the statuses change, so rows do not vanish from a filtered list mid-run
   busy = true;
@@ -2662,6 +2706,7 @@ async function runBatch(keys, force, autoClose = false) {
   if (failed) parts.push(`${failed} failed`);
   if (needChoice) parts.push(`${needChoice} need${needChoice === 1 ? 's' : ''} a download chosen`);
   if (leftAlone) parts.push(`${leftAlone} left alone because ${leftAlone === 1 ? 'it updates itself' : 'they update themselves'}`);
+  if (notInstalled) parts.push(`${notInstalled} skipped because ${notInstalled === 1 ? 'it is' : 'they are'} not installed`);
   if (reopenErrors.length) parts.push(`${reopenErrors.length} could not be re-opened: ${reopenErrors.join('; ')}`);
   msg(parts.length ? parts.join(', ') + '.' : 'Nothing to update.', failed || needChoice || reopenErrors.length ? 'bad' : 'ok');
 }
@@ -2744,7 +2789,26 @@ async function applySelfUpdate(version) {
 
 // With a search or filter active these act on the rows on screen only (see targetKeys()).
 $('checkAll').onclick = () => { if (!filtersActive(filter)) selfCheck(); checkApps(targetKeys()); };
-$('updateAll').onclick = () => runBatch(targetKeys(), false, !!config.autoCloseReopen);
+// --- Update all ---
+// Apps that are not installed are skipped, unless Settings > Updating > "Also install apps that
+// are not installed yet" is on. Installing one is otherwise its own Install button's job, or
+// Update selected's, where you ticked it yourself.
+async function updateAll() {
+  const all = targetKeys();
+  // Clicked before the window knows what is installed: find out first, rather than call an
+  // installed app "not installed".
+  if (!config.updateAllInstalls && all.some((k) => !st[k] || st[k].present == null)) {
+    msg('Checking what is installed…', 'info');
+    await refreshInstalled();
+  }
+  const keys = config.updateAllInstalls ? all : all.filter((k) => st[k] && st[k].present);
+  if (all.length && !keys.length) return msg('Nothing to update: these apps are not installed. Use Install on the ones you want.', 'info');
+  runBatch(keys, false, !!config.autoCloseReopen, all.length - keys.length);
+}
+// Which status the "N updates available" label counts: the apps Update all would act on.
+function countedStatus() { return config.updateAllInstalls ? 'available' : 'update'; }
+// --- end of the Update all block ---
+$('updateAll').onclick = updateAll;
 $('updateSel').onclick = () => runBatch(selectedTargets());
 $('selAll').onchange = (e) => {
   if (e.target.checked) targetKeys().forEach((k) => selected.add(k));
@@ -2764,7 +2828,7 @@ $('filterAuto').onchange = () => { filter.auto = cleanChoice($('filterAuto').val
 $('filterClear').onclick = clearFilters;
 $('noMatchClear').onclick = clearFilters;
 // The "N updates available" label is a shortcut for the filter that shows exactly those apps.
-$('count').onclick = () => { filter.status = 'available'; syncFilterControls(); filtersChanged(); };
+$('count').onclick = () => { filter.status = countedStatus(); syncFilterControls(); filtersChanged(); };
 // Ctrl+F (Cmd+F on a Mac) jumps to the search box.
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 'f') {
