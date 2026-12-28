@@ -155,7 +155,8 @@ async function allInstalled() {
 // A packaged (MSIX) app is inventoried under its package IDENTITY — "MicrosoftCorporationII.
 // Windows365" for Windows App — a machine identifier with hundreds of system packages beside
 // it. Like a Linux package name, it is never matched loosely: only a needle that IS that
-// identity matches, which is what an entry's `detect` field carries for such an app.
+// identity matches, which is what an entry's `detect` field carries for such an app. The other way
+// round too: a curated package identity never matches an ordinary row (catalog.isPackageName).
 const sameIdentity = (name, needle) => String(name || '').toLowerCase() === String(needle || '').trim().toLowerCase();
 
 // `alias` is a second name, tried only when `needle` finds nothing, and only as an EXACT
@@ -170,7 +171,8 @@ const exactly = (name, alias) => {
 
 async function matchEntries(needle, alias = null) {
   const all = await allInstalled();
-  const hits = all.filter((e) => (e.packaged ? sameIdentity(e.name, needle) : sameApp(e.name, needle)));
+  const packagedOnly = catalog.isPackageName(needle);
+  const hits = all.filter((e) => (e.packaged ? sameIdentity(e.name, needle) : !packagedOnly && sameApp(e.name, needle)));
   if (hits.length || !alias) return hits;
   return all.filter((e) => !e.packaged && exactly(e.name, alias));
 }
