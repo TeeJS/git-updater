@@ -86,7 +86,7 @@
   {"name": "DBeaver", "category": "Developer tools", "description": "Database tool for browsing and querying most SQL databases.", "aliases": ["dbeaver community"], "winget": "DBeaver.DBeaver.Community", "brew": "dbeaver-community", "repo": "dbeaver/dbeaver"},
   {"name": "Tabby", "category": "Developer tools", "description": "Tabbed terminal emulator with SSH and serial connections.", "aliases": ["tabby terminal"], "winget": "Eugeny.Tabby", "brew": "tabby", "repo": "Eugeny/tabby"},
   {"name": "Alacritty", "category": "Developer tools", "description": "Fast, GPU-accelerated terminal emulator.", "winget": "Alacritty.Alacritty", "repo": "alacritty/alacritty", "platforms": ["win32", "darwin"]},
-  {"name": "NVM for Windows", "category": "Developer tools", "description": "Installs and switches between multiple Node.js versions on Windows.", "aliases": ["nvm", "nvm windows"], "winget": "CoreyButler.NVMforWindows", "repo": "coreybutler/nvm-windows"},
+  {"name": "NVM for Windows", "category": "Developer tools", "description": "Installs and switches between multiple Node.js versions on Windows.", "aliases": ["nvm", "nvm windows"], "winget": "CoreyButler.NVMforWindows", "repo": "coreybutler/nvm-windows", "ownWindow": true},
   {"name": "Bun", "category": "Developer tools", "description": "Fast JavaScript runtime, package manager, bundler and test runner.", "winget": "Oven-sh.Bun", "repo": "oven-sh/bun"},
   {"name": "Deno", "category": "Developer tools", "description": "Secure runtime for JavaScript and TypeScript.", "winget": "DenoLand.Deno", "repo": "denoland/deno"},
   {"name": "uv", "category": "Developer tools", "description": "Fast Python package and project manager.", "winget": "astral-sh.uv", "repo": "astral-sh/uv", "platforms": ["win32", "linux"]},
