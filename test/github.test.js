@@ -393,3 +393,62 @@ test('rateLimit: tests a candidate token and reports the core quota', async () =
     global.fetch = orig;
   }
 });
+
+// GitHub lists releases of one day sorted by tag as text, not by time.
+async function withReleases(pages, run) {
+  const orig = global.fetch;
+  const calls = [];
+  global.fetch = async (url) => {
+    calls.push(String(url));
+    const page = Number((/[?&]page=(\d+)/.exec(url) || [])[1] || 1);
+    return { status: 200, ok: true, headers: { get: () => null }, json: async () => pages[page - 1] || [] };
+  };
+  try { return await run(calls); } finally { global.fetch = orig; }
+}
+const rel = (tag_name, created_at, more = {}) => ({ tag_name, created_at, published_at: created_at, draft: false, prerelease: true, assets: [], ...more });
+
+test('the newest beta is found when GitHub lists beta.10 below beta.9 of the same day', async () => {
+  const g = require('../src/github');
+  // The real list of 28 December 2026, in the order GitHub gave it.
+  const list = [
+    rel('v0.3.2-beta.9', '2026-12-28T21:13:34Z'), rel('v0.3.2-beta.8', '2026-12-28T18:27:14Z'), rel('v0.3.2-beta.7', '2026-12-28T16:48:56Z'),
+    rel('v0.3.2-beta.6', '2026-12-28T05:50:49Z'), rel('v0.3.2-beta.10', '2026-12-28T22:52:46Z'), rel('v0.3.2-beta.5', '2026-12-17T01:44:13Z'),
+  ];
+  await withReleases([list], async () => {
+    assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true })).tag_name, 'v0.3.2-beta.10');
+    const found = await require('../src/selfupdate').checkForUpdate('0.3.2-beta.9', { prerelease: true });
+    assert.equal(found && found.version, '0.3.2-beta.10', 'git-updater offers itself the update');
+  });
+  // The fallback to a release that has a file for this machine follows the same order.
+  await withReleases([[rel('v0.3.2-beta.11', '2026-12-29T01:00:00Z'), ...list]], async () => {
+    const r = await g.getLatestRelease('o', 'r', { prerelease: true, usable: (x) => x.tag_name !== 'v0.3.2-beta.11' });
+    assert.equal(r.tag_name, 'v0.3.2-beta.10');
+  });
+});
+
+test('newest means newest by time: a draft is skipped, a tie goes to the later publish, no times keep the order', async () => {
+  const g = require('../src/github');
+  const newest = (list) => withReleases([list], async () => (await g.getLatestRelease('o', 'r', { prerelease: true })).tag_name);
+  assert.equal(await newest([rel('v1', '2026-01-01T00:00:00Z'), rel('v3', '2026-01-01T09:00:00Z', { draft: true, published_at: null }), rel('v2', '2026-01-01T05:00:00Z')]), 'v2');
+  assert.equal(await newest([rel('web-v1', '2026-01-01T00:00:00Z'), rel('app-v1', '2026-01-01T00:00:00Z', { published_at: '2026-01-01T01:00:00Z' })]), 'app-v1');
+  assert.equal(await newest([{ tag_name: 'b', assets: [] }, { tag_name: 'a', assets: [] }]), 'b');
+  // An older line patched later is still the newest release, as before: time decides, not the number.
+  assert.equal(await newest([rel('v1.9.5', '2026-02-02T00:00:00Z'), rel('v2.0.0', '2026-01-01T00:00:00Z')]), 'v1.9.5');
+});
+
+test('a tag prefix finds the newest of its day, also when that day continues on the next page', async () => {
+  const g = require('../src/github');
+  const day = '2026-05-05T';
+  const filler = Array.from({ length: 98 }, (_, i) => rel(`web-v${i}`, '2026-05-06T00:00:00Z'));
+  const first = [...filler, rel('desktop-v9', day + '01:00:00Z'), rel('desktop-v8', day + '00:30:00Z')];
+  const second = [rel('desktop-v10', day + '02:00:00Z'), rel('desktop-v7', '2026-05-01T00:00:00Z')];
+  await withReleases([first, second], async (calls) => {
+    assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true, tagPrefix: 'desktop-' })).tag_name, 'desktop-v10');
+    assert.equal(calls.length, 2);
+  });
+  // No second request when the day is complete on the first page.
+  await withReleases([[...first.slice(0, 99), rel('desktop-v8', '2026-05-04T00:00:00Z')], second], async (calls) => {
+    assert.equal((await g.getLatestRelease('o', 'r', { prerelease: true, tagPrefix: 'desktop-' })).tag_name, 'desktop-v9');
+    assert.equal(calls.length, 1);
+  });
+});

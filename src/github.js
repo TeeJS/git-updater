@@ -285,6 +285,22 @@ async function repoMissing(owner, repo) {
   }
 }
 
+// GitHub's release list is not strictly newest first. Releases created on the same day (UTC)
+// come sorted by tag as text, so v0.3.2-beta.10 was listed below beta.9, beta.8, beta.7 and
+// beta.6, and taking the first entry missed it. Sort by the exact time instead. Not by version:
+// a repo with several products has tags that cannot be compared. A list without times keeps
+// the order it came in.
+function newestFirst(list) {
+  const rels = list || [];
+  if (rels.some((r) => !r.created_at)) return rels;
+  const time = (r) => [Date.parse(r.created_at), Date.parse(r.published_at || r.created_at)];
+  return rels
+    .map((r) => ({ r, t: time(r) }))
+    .sort((a, b) => b.t[0] - a.t[0] || b.t[1] - a.t[1])
+    .map((x) => x.r);
+}
+const createdDay = (r) => String(r.created_at || '').slice(0, 10);
+
 // Some repos (bitwarden/clients, and other monorepos) publish several independent release
 // trains under one repo — desktop-vX, web-vX, browser-vX... — interleaved by publish date.
 // /releases/latest just returns whichever train published most recently, which is often the
@@ -292,17 +308,24 @@ async function repoMissing(owner, repo) {
 const TAG_PREFIX_MAX_PAGES = 5; // 500 releases; well past any repo's realistic per-train gap
 
 async function findByTagPrefix(owner, repo, prefix, includePrerelease) {
+  const all = [];
+  let hit = null;
   for (let page = 1; page <= TAG_PREFIX_MAX_PAGES; page++) {
     const list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=100&page=${page}`);
     if (!list || list.length === 0) break;
-    const hit = list.find((r) => !r.draft && (includePrerelease || !r.prerelease) && String(r.tag_name || '').startsWith(prefix));
-    if (hit) return hit;
+    all.push(...list);
+    hit = newestFirst(all).find((r) => !r.draft && (includePrerelease || !r.prerelease) && String(r.tag_name || '').startsWith(prefix)) || null;
+    // The hit's own day can continue on the next page, with a newer release in it.
+    const last = list[list.length - 1];
+    if (hit && !(createdDay(hit) && createdDay(hit) === createdDay(last))) break;
     if (list.length < 100) break; // last page reached
   }
+  if (hit) return hit;
   throw Object.assign(new Error('x'), { status: 404 });
 }
 
-// /releases/latest excludes prereleases + drafts; opts.prerelease uses /releases[0] (first non-draft).
+// /releases/latest excludes prereleases + drafts; opts.prerelease uses the newest
+// non-draft in /releases (see newestFirst).
 // opts.tagPrefix restricts either mode to one release train within a multi-product repo.
 // On 404, distinguish a missing repo (deleted/renamed) from a repo with no matching releases.
 //
@@ -333,8 +356,8 @@ async function newestRelease(owner, repo, opts) {
       return await findByTagPrefix(owner, repo, opts.tagPrefix, opts.prerelease);
     }
     if (opts.prerelease) {
-      const list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=10`);
-      const rel = (list || []).find((r) => !r.draft);
+      const list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=${RECENT_RELEASES}`);
+      const rel = newestFirst(list).find((r) => !r.draft);
       if (!rel) throw Object.assign(new Error('x'), { status: 404 });
       return rel;
     }
@@ -357,7 +380,7 @@ async function newestRelease(owner, repo, opts) {
 const RECENT_RELEASES = 30;
 async function findRecentRelease(owner, repo, opts, accept) {
   const list = await ghJson(`${API}/repos/${owner}/${repo}/releases?per_page=${RECENT_RELEASES}`);
-  return (list || []).find((r) =>
+  return newestFirst(list).find((r) =>
     !r.draft && (opts.prerelease || !r.prerelease) &&
     (!opts.tagPrefix || String(r.tag_name || '').startsWith(opts.tagPrefix)) &&
     accept(r)) || null;
