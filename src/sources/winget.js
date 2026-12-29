@@ -377,6 +377,9 @@ function installerAsset(installer, common) {
     requires: dependencies(info.Dependencies), productCode: info.ProductCode,
     upgradeBehavior: ['install', 'uninstallPrevious', 'deny'].includes(info.UpgradeBehavior) ? info.UpgradeBehavior : undefined,
     ...(wrapped && nested && kind ? { nested } : {}),
+    // It must be STARTED as administrator. Started without, foobar2000's quits at once and
+    // reports success, so the runner cannot wait for an error (see src/runner.js).
+    ...(type === 'installer' && info.ElevationRequirement === 'elevationRequired' ? { needsAdmin: true } : {}),
     ...args,
   };
   if (!kind) asset.unsupported = `WinGet installer type ${wrapped && info.NestedInstallerType ? `zip (${info.NestedInstallerType})` : info.InstallerType || 'unknown'} is unsupported`;

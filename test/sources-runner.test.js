@@ -258,7 +258,7 @@ async function installedWith(over, opts = {}) {
       delete entry.install;
       if (opts.pinned) entry.install = { args: opts.pinned };
       if (opts.bytes) github.downloadAsset = async (url, file) => { fs.writeFileSync(file, opts.bytes); };
-      const { results } = await runner.run({ repos: [entry] }, { statePath });
+      const { results } = await runner.run({ repos: [entry] }, { statePath, recheckWaits: [] });
       seen.result = results[0];
     });
   } finally {

@@ -278,7 +278,14 @@ test('runner: with the setting on, an installer that needs administrator rights 
     // Later, the administrator run succeeds. Other apps were updated in between: the record
     // is written into the state as it stands THEN, not the copy this run loaded.
     fs.writeFileSync(statePath, JSON.stringify({ 'other/app#portable': { version: '9.9.9' } }));
-    const done = entry.succeed();
+    const real = detect.installedVersion;
+    let done;
+    try {
+      detect.installedVersion = async () => '2.0.0'; // what Windows shows after the install
+      done = await entry.succeed(0);
+    } finally {
+      detect.installedVersion = real;
+    }
     assert.strictEqual(done.status, 'updated');
     assert.strictEqual(done.lastAction, 'updated');
     const saved = state.load(statePath);
