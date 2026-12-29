@@ -15,6 +15,7 @@ const detect = require('../src/detect');
 const elevate = require('../src/elevate');
 const github = require('../src/github');
 const install = require('../src/install');
+const mac = require('../src/platform/mac');
 const runner = require('../src/runner');
 const sources = require('../src/sources');
 const state = require('../src/state');
@@ -24,16 +25,17 @@ const windowsOnly = process.platform !== 'win32' && 'the administrator helper is
 
 // Runs one update of an installer app. `shown` is what the machine shows at each reading: the
 // first before the install, the rest after it (the last one repeats).
-async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26.5', recorded = null }) {
+// `full` is the same for the app's own full version, which only macOS has.
+async function update({ shown, full = [null], asset = {}, opts = {}, status = 0, latest = '2.26.5', recorded = null }) {
   const real = {
     getLatestRelease: sources.getLatestRelease, downloadAsset: github.downloadAsset, verifyDigest: github.verifyDigest,
-    isRunning: detect.isRunning, clearCache: detect.clearCache, installedVersion: detect.installedVersion, installedFlavor: detect.installedFlavor,
+    isRunning: detect.isRunning, clearCache: detect.clearCache, installedVersion: detect.installedVersion, installedFlavor: detect.installedFlavor, fullVersion: detect.fullVersion,
     installInstaller: install.installInstaller,
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-verify-'));
   const statePath = path.join(dir, 'state.json');
   if (recorded) fs.writeFileSync(statePath, JSON.stringify({ [KEY]: { tag: recorded, version: recorded } }));
-  const seen = { started: 0, reads: 0, cleared: 0, opened: [], aside: [] };
+  const seen = { started: 0, reads: 0, fulls: 0, cleared: 0, opened: [], aside: [] };
   sources.getLatestRelease = async () => ({
     tag_name: latest,
     assets: [{ name: 'player.exe', browser_download_url: 'https://files.example/player.exe', type: 'installer', kind: 'nsis', redirects: 'none', ...asset }],
@@ -44,6 +46,7 @@ async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26
   detect.installedFlavor = async () => null;
   detect.clearCache = () => { seen.cleared++; };
   detect.installedVersion = async () => shown[Math.min(seen.reads++, shown.length - 1)];
+  detect.fullVersion = async () => full[Math.min(seen.fulls++, full.length - 1)];
   install.installInstaller = () => { seen.started++; return { status }; };
   try {
     const cfg = { repos: [{ type: 'installer', name: 'Player', source: { type: 'winget', packageId: 'Acme.Player' } }] };
@@ -57,7 +60,7 @@ async function update({ shown, asset = {}, opts = {}, status = 0, latest = '2.26
     for (const e of seen.aside) elevate.discard(e);
     sources.getLatestRelease = real.getLatestRelease;
     Object.assign(github, { downloadAsset: real.downloadAsset, verifyDigest: real.verifyDigest });
-    Object.assign(detect, { isRunning: real.isRunning, clearCache: real.clearCache, installedVersion: real.installedVersion, installedFlavor: real.installedFlavor });
+    Object.assign(detect, { isRunning: real.isRunning, clearCache: real.clearCache, installedVersion: real.installedVersion, installedFlavor: real.installedFlavor, fullVersion: real.fullVersion });
     install.installInstaller = real.installInstaller;
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -95,6 +98,48 @@ test('what cannot be compared is not called a failure', async () => {
   assert.equal(word.saved.tag, 'release-b');
   // The same version on purpose.
   assert.equal((await update({ shown: ['2.26.5'], opts: { force: true } })).result.status, 'updated');
+});
+
+// Both found on a real Mac: reinstalled at every update, and then called failed.
+for (const [app, shown, full] of [['Google Drive', '135.0', '135.0.1'], ['Zoom', '7.3.0 (93366)', '7.3.0.93366']]) {
+  test(`${app}: the version shown is not the full one, and the full one is up to date`, async () => {
+    const { result, seen } = await update({ shown: [shown], full: [full], latest: full });
+    assert.deepEqual([result.status, result.from, seen.started], ['current', full, 0]);
+  });
+  test(`${app}: a real update is offered, installed and recognised`, async () => {
+    // The version shown need not change: every Google Drive 135.0.x shows "135.0".
+    const { result, seen, saved } = await update({ shown: [shown], full: ['1.0', full], latest: full });
+    assert.deepEqual([result.status, seen.started, saved.version], ['updated', 1, full]);
+    const nothing = await update({ shown: [shown], full: ['1.0'], latest: full });
+    assert.deepEqual([nothing.result.status, nothing.saved], ['failed', undefined]);
+  });
+}
+
+test('macOS: the version shown and the full version are read from the app itself', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gu-plist-'));
+  const app = path.join(dir, 'Google Drive.app');
+  try {
+    fs.mkdirSync(path.join(app, 'Contents'), { recursive: true });
+    fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleShortVersionString</key><string>135.0</string><key>CFBundleVersion</key>\n<string>135.0.1</string></dict></plist>');
+    assert.deepEqual([await mac.bundleVersion(app), await mac.fullVersion(app)], ['135.0', '135.0.1']);
+    assert.equal(await mac.fullVersion(path.join(dir, 'Gone.app')), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a build number that runs on its own never hides an update', async () => {
+  const { result, seen } = await update({ shown: ['2.25.9', '2.26.5'], full: ['99999'] });
+  assert.deepEqual([result.status, seen.started], ['updated', 1]);
+  // It changed, though to nothing like the release: something was installed.
+  assert.equal((await update({ shown: ['2.25'], full: ['4100', '4200'] })).result.status, 'updated');
+});
+
+test('an app missing from the list right after the install is looked for again', async () => {
+  const failed = await update({ shown: ['2.25.9', null, null, '2.25.9'] });
+  assert.equal(failed.result.status, 'failed');
+  assert.equal(failed.saved, undefined);
+  assert.equal((await update({ shown: ['2.25.9', null, '2.26.5'] })).result.status, 'updated');
 });
 
 test('Windows finishes some installs at the next restart (3010)', { skip: windowsOnly }, async () => {

@@ -77,18 +77,28 @@ function parseSystemProfiler(stdout, dirs) {
 // CFBundleVersion, which is what some apps put the user-facing version in.
 // Pure: plist text in, version string or null out. Exported for tests.
 function parseInfoPlistXml(text) {
-  const pick = (key) => {
-    const re = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`, 'i');
-    const m = re.exec(text);
-    return m && m[1].trim() ? m[1].trim() : null;
-  };
-  return pick('CFBundleShortVersionString') || pick('CFBundleVersion');
+  return plistString(text, 'CFBundleShortVersionString') || plistString(text, 'CFBundleVersion');
+}
+
+function plistString(text, key) {
+  const m = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`, 'i').exec(text);
+  return m && m[1].trim() ? m[1].trim() : null;
 }
 
 // A bundle's version. XML plists are read directly; binary ones (`bplist00`, which is
 // what Xcode emits for release builds) go through `defaults read`, an Apple-signed
 // system tool that understands both formats.
 async function bundleVersion(appPath) {
+  return (await bundleString(appPath, 'CFBundleShortVersionString')) || bundleString(appPath, 'CFBundleVersion');
+}
+
+// The full version (CFBundleVersion). The one above, which the inventory shows, can be shorter
+// or written differently: Google Drive 135.0.1 shows "135.0", Zoom 7.3.0.93366 shows
+// "7.3.0 (93366)". In many other apps this is a build number that runs on its own, so it is
+// only ever compared for being the same (see src/runner.js), never for being newer.
+const fullVersion = (appPath) => bundleString(appPath, 'CFBundleVersion');
+
+async function bundleString(appPath, key) {
   const plist = path.join(appPath, 'Contents', 'Info.plist');
   let buf;
   try {
@@ -96,14 +106,9 @@ async function bundleVersion(appPath) {
   } catch {
     return null;
   }
-  if (buf.subarray(0, 8).toString('latin1') !== 'bplist00') {
-    return parseInfoPlistXml(buf.toString('utf8'));
-  }
+  if (buf.subarray(0, 8).toString('latin1') !== 'bplist00') return plistString(buf.toString('utf8'), key);
   // `defaults read` takes the path WITHOUT the .plist extension.
-  const base = plist.replace(/\.plist$/, '');
-  const v = (await run('defaults', ['read', base, 'CFBundleShortVersionString'])).trim();
-  if (v) return v;
-  return (await run('defaults', ['read', base, 'CFBundleVersion'])).trim() || null;
+  return (await run('defaults', ['read', plist.replace(/\.plist$/, ''), key])).trim() || null;
 }
 
 // Directory-scan fallback: every .app bundle in the standard locations, with the
@@ -502,6 +507,7 @@ module.exports = {
   stderrReason,
   scanAppBundles,
   bundleVersion,
+  fullVersion,
   extractDmg,
   pkgFromDiskImage,
   leavesImage,

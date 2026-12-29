@@ -771,7 +771,15 @@ async function launchApp(appKey) {
     // An installer entry, OR a portable entry with no managed copy — the app was installed
     // by hand (found in the OS inventory, e.g. Deskflow in /Applications). Either way, launch
     // it from the OS's own record.
-    const t = await detect.launchTarget(...core.lookupNames(r));
+    let t = await detect.launchTarget(...core.lookupNames(r));
+    // macOS can leave an app off its list for a moment after an update replaced it, and the
+    // app that was closed for the update is re-opened right then: look again before giving up.
+    for (const ms of process.platform === 'darwin' ? [1000, 2000, 3000] : []) {
+      if (t) break;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      detect.clearCache();
+      t = await detect.launchTarget(...core.lookupNames(r));
+    }
     if (t && t.path && fs.existsSync(t.path)) target = t.path;
     if (!target && t && t.location && fs.existsSync(t.location)) {
       const rel = core.pickLaunchFile(shallowFiles(t.location, 2), core.appName(r), process.platform);
@@ -792,7 +800,14 @@ async function launchApp(appKey) {
   if (err) throw new Error(err);
   return { ok: true, path: target };
 }
-ipcMain.handle('app:launch', (_e, appKey) => launchApp(appKey));
+ipcMain.handle('app:launch', async (_e, appKey) => {
+  try {
+    return await launchApp(appKey);
+  } catch (e) {
+    log(`could not open ${appKey}: ${e && e.message ? e.message : e}`);
+    throw e;
+  }
+});
 // The Settings screen's "Next runs" preview, and what the last scheduled check found.
 ipcMain.handle('schedule:preview', (_e, expr) => {
   const v = cron.validate(String(expr || ''));

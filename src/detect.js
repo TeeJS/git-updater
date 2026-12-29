@@ -196,6 +196,13 @@ async function installedVersion(needle, alias = null) {
   return hits.map((h) => h.version).sort(cmpVersion).pop();
 }
 
+// The full version of the copy installedVersion reports, read from the app itself, or null when
+// this system has no such thing (only macOS does; see fullVersion in src/platform/mac.js).
+async function fullVersion(needle, alias = null) {
+  const [best] = await installedCopies(needle, alias);
+  return best && best.path ? platform.fullVersion(best.path) : null;
+}
+
 // Date of the highest-versioned matching OS install, when its inventory provides one.
 async function installedDate(needle, alias = null) {
   const hits = await matchEntries(needle, alias);
@@ -681,6 +688,7 @@ module.exports = {
   osRelease,
   parseOsRelease,
   installedVersion,
+  fullVersion,
   installedDate,
   installedFlavor,
   installedCopies,
