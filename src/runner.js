@@ -297,20 +297,39 @@ async function closeForUpdate(repo, key, opts, before) {
 // without administrator rights), and the row then said "updated" every time. An installer may
 // also finish in the background after its first process ends, so an unchanged version is read
 // again for a while before it is believed. The texts are compared, not the versions: 1.2.3+5 and
-// 1.2.3+6 count as equal versions, and any change proves something was installed. -> the version still shown, or null when it changed
-// or there is nothing to compare: no version shown before, or none now.
+// 1.2.3+6 count as equal versions, and any change proves something was installed.
+// macOS can leave an app off its list for a moment after it was replaced, so an empty reading is
+// read again too. Its full version counts as well: Google Drive shows "135.0" for every 135.0.x.
+//   before  { shown, full }  what the machine showed before the install
+// -> the version still shown, or null when it changed, is the one that was installed, or there
+// is nothing to compare: no version shown before, or none at any reading after.
 const RECHECK_WAITS = [1000, 2000, 3000, 4000, 5000];
-async function stillAt(before, repo, waits = RECHECK_WAITS) {
-  if (!before) return null;
+async function stillAt(before, repo, latest, waits = RECHECK_WAITS) {
+  if (!before.shown) return null;
   for (let i = 0; ; i++) {
     let now = null;
+    let full = null;
     detect.clearCache();
     try {
       now = await detect.installedVersion(...core.lookupNames(repo));
+      if (now === before.shown) full = await detect.fullVersion(...core.lookupNames(repo));
     } catch {}
-    if (!now || now !== before) return null;
+    if (now && now !== before.shown) return null;
+    if (full && (full === core.normTag(latest) || (before.full && full !== before.full))) return null;
     if (i >= waits.length) return now;
     await new Promise((resolve) => setTimeout(resolve, waits[i]));
+  }
+}
+
+// The app's full version when what the machine shows looks older than `latest`, else null. When
+// it IS `latest`, the app is up to date and only shows a shorter number, or the same one written
+// differently. Not used for anything but that exact match: in many apps it is a build number.
+async function fullIfBehind(repo, shown, latest) {
+  if (!shown || core.cmpVersion(latest, shown) <= 0) return null;
+  try {
+    return await detect.fullVersion(...core.lookupNames(repo));
+  } catch {
+    return null;
   }
 }
 
@@ -345,7 +364,7 @@ async function handleRepo(repo, id, st, opts) {
   // Compare against the ACTUAL installed version, not just our update history:
   // installer -> uninstall-registry DisplayVersion; portable -> our install manifest.
   let installed = null;
-  let shownBefore = null; // an installer app's version exactly as the machine shows it
+  const before = { shown: null, full: null }; // an installer app's version exactly as the machine shows it, and its full one
   let externallyInstalled = false; // portable app found in the OS inventory, not one we manage
   if (prog) {
     // Only the program knows. Nothing there means not installed, whatever was recorded before.
@@ -353,8 +372,10 @@ async function handleRepo(repo, id, st, opts) {
     if (!installed) prev = {};
   } else if (repo.type === 'installer') {
     try {
-      installed = shownBefore = await detect.installedVersion(...core.lookupNames(repo));
+      installed = before.shown = await detect.installedVersion(...core.lookupNames(repo));
     } catch {}
+    before.full = await fullIfBehind(repo, installed, latest);
+    if (before.full === core.normTag(latest)) installed = before.full;
     // Scheme mismatch (e.g. Brave: registry 152.1.94.117 vs tag 1.94.117): the install
     // looks "newer" than any release, so updates would never be detected. Align the
     // installed version to the tag's scheme; Current then displays comparably too.
@@ -377,6 +398,7 @@ async function handleRepo(repo, id, st, opts) {
       if (detected) {
         installed = detected;
         externallyInstalled = true;
+        if ((await fullIfBehind(repo, detected, latest)) === core.normTag(latest)) installed = core.normTag(latest);
         if (core.cmpVersion(latest, installed) < 0) {
           const aligned = core.alignInstalledVersion(installed, latest);
           if (aligned) installed = aligned;
@@ -788,7 +810,7 @@ async function handleRepo(repo, id, st, opts) {
     // above), and the app may show one version for ever.
     async function notInstalled(code) {
       if (!isNew || (isWin && code === 3010) || !/^\d/.test(core.normTag(latest))) return null;
-      const still = await stillAt(shownBefore, repo, opts.recheckWaits);
+      const still = await stillAt(before, repo, latest, opts.recheckWaits);
       if (!still) return null;
       const name = core.appName(repo);
       const reason = opts.unattended && asset.needsAdmin

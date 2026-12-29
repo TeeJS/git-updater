@@ -66,6 +66,13 @@ async function launchTargetFor(name, flavor) {
   return p.launchTargetFor ? p.launchTargetFor(name, flavor) : null;
 }
 
+// Optional: an installed app's full version, where the inventory shows a shorter one. macOS
+// only. null means "nothing to add".
+async function fullVersion(appPath) {
+  const p = impl();
+  return p.fullVersion ? p.fullVersion(appPath) : null;
+}
+
 // Optional: the programs the operating system has on record apart from its installed-apps
 // inventory, as full paths. Only Windows has such a list (the "App Paths" registry); it names
 // the program of an app whose inventory row does not. [] means "nothing to add".
@@ -106,6 +113,7 @@ module.exports = {
   copyTree,
   verifyPayload,
   launchTargetFor,
+  fullVersion,
   registeredPrograms,
   startMenuShortcuts,
   launchApp,
