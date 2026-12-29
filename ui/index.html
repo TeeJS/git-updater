@@ -207,7 +207,9 @@
   .badge.portable { color: var(--blue); background: rgba(88,166,255,.12); border-color: rgba(88,166,255,.3); }
   .badge.installer { color: var(--accent); background: rgba(227,161,60,.13); border-color: rgba(227,161,60,.35); }
   .ver { font: 500 13px var(--mono); }
-  .ver.cur { color: var(--text); } .ver.avail { color: var(--blue); } .ver.dash { color: var(--faint); }
+  /* The same in the ordinary list and the compact one: white is the version you have, blue a new
+     one to get, green the available one when the app is up to date. */
+  .ver.cur { color: var(--text); } .ver.avail { color: var(--blue); } .ver.avail.same { color: var(--green); } .ver.dash { color: var(--faint); }
   .ver.none { color: var(--faint); font-family: var(--sans); font-size: .85rem; }
   .st { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; white-space: nowrap; }
   .st .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
@@ -282,7 +284,7 @@
   body.compact .app-name { font-size: 13px; }
   body.compact .st { gap: 0; }
   .cv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
-  .cv .to { color: var(--blue); }
+  .cv .cur { color: var(--text); } .cv .to { color: var(--blue); }
   #compactSortDir { padding: .3rem .55rem; min-width: 2rem; }
   .cv.say { font: 400 12.5px var(--sans); }
   .cv.say.c-self { color: var(--purple); } /* "Updates itself": purple words too, not the grey this line gives other states */
@@ -1227,13 +1229,16 @@ function compactVersions(s, sv) {
   // An app that is not installed yet shows only the version it would install: its button
   // already says Install, and "Not installed → " would push the version off the line.
   const fresh = !s.from && !s.present && !!s.to;
-  const out = el('span', 'cv', fresh ? '' : cur);
+  const out = el('span', 'cv');
+  if (!fresh) out.append(el('span', s.from ? 'cur' : '', cur));
   // The arrow means "there is something to install". An app that is up to date can still have a
   // version that is merely spelled differently (1.27.0.0 installed, 1.27.0 published).
   if (s.to && s.to !== s.from && s.ph === 'available') out.append(fresh ? '' : ' → ', el('span', 'to', s.to));
   out.title = `${sv.tip || sv.text}\nCurrent: ${cur}${s.to ? `\nAvailable: ${s.to}` : ''}`;
   return out;
 }
+// Is the available version the one that is installed? It can be spelled differently.
+const upToDate = (s) => ['current', 'installed', 'updated'].includes(s.ph) || s.to === s.from;
 const typeLabelOf = (r) => (r.type === 'installer' ? 'Installer' : 'Portable');
 // Everything the ordinary row shows that the compact line does not: type, source, folder.
 function compactTip(r, key, s, sv) {
@@ -1321,7 +1326,7 @@ function renderRepos() {
     row.appendChild(cur);
 
     // Available
-    const av = s.to ? el('span', 'available-version ver avail', s.to) : el('span', 'available-version ver dash', '—');
+    const av = s.to ? el('span', 'available-version ver avail' + (upToDate(s) ? ' same' : ''), s.to) : el('span', 'available-version ver dash', '—');
     if (s.to) av.title = passedOverNote(s) || s.to;
     row.appendChild(av);
 
