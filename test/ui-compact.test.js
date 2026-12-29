@@ -68,6 +68,23 @@ test('a compact line shows the versions, and says what is happening instead whil
   assert.match(failed.cls, /c-bad/);
 });
 
+test('both views use one colour scheme: white for yours, blue for a new version, green when up to date', () => {
+  const el = (tag, cls, text) => ({ cls, text: text || '', kids: [], append(...a) { this.kids.push(...a); } });
+  const ctx = { el, config: {}, $: () => ({}), document: { body: { classList: { toggle() {} } } } };
+  vm.runInNewContext(block + '\nthis.api = { compactVersions, upToDate };', ctx);
+  const { compactVersions, upToDate } = ctx.api;
+  const parts = (s) => compactVersions(s, { cls: '', text: '' }).kids.filter((k) => typeof k !== 'string').map((k) => k.cls + ':' + k.text).join(' ');
+  assert.equal(parts({ ph: 'available', from: '1.2', to: '1.3', present: true }), 'cur:1.2 to:1.3');
+  assert.equal(parts({ ph: 'current', from: '1.3', to: '1.3', present: true }), 'cur:1.3');
+  assert.equal(parts({ ph: 'idle' }), ':Not installed', 'not a version, so not white');
+  assert.match(html, /\.ver\.cur \{ color: var\(--text\); \} \.ver\.avail \{ color: var\(--blue\); \} \.ver\.avail\.same \{ color: var\(--green\); \}/);
+  assert.match(html, /\.cv \.cur \{ color: var\(--text\); \} \.cv \.to \{ color: var\(--blue\); \}/);
+  assert.match(html, /'available-version ver avail' \+ \(upToDate\(s\) \? ' same' : ''\)/);
+  assert.deepEqual([
+    { ph: 'current', from: '1.19.1+66', to: '1.19.1' }, { ph: 'updated', from: '2', to: '2' }, { ph: 'available', from: '1', to: '2' }, { ph: 'available', to: '2' }, { ph: 'failed', from: '1', to: '2' },
+  ].map(upToDate), [true, true, false, false, false]);
+});
+
 test('what the compact line leaves out is in the tooltip and the menu: type, source, auto-update', () => {
   assert.match(block, /`Type: \$\{typeLabelOf\(r\)\}`, sourceLine\(r, key, s\)\.title/);
   const menu = html.slice(html.indexOf('function openMenu('), html.indexOf('// --- choose download ---'));
